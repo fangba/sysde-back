@@ -131,7 +131,7 @@ SELECT pg_temp.ok('AD crée un CD (SAPH), numéro attribué automatiquement',
   $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'CD', 'cd_saph') $$);
 SELECT pg_temp.ok('AD crée un CD (SOGB)',
   $$ SELECT pg_temp.compte(pg_temp.id('sogb'), 'CD', 'cd_sogb') $$);
-SELECT pg_temp.verifie('premier numéro automatique d''un opérateur : 00001',
+SELECT pg_temp.verifie('premier numéro automatique d''un opérateur dans un profil : 00001',
   (SELECT matricule = 'SAPH-CD-00001' FROM iam.compte WHERE id = pg_temp.id('cd_saph')));
 SELECT pg_temp.echec('AD ne peut pas créer un CS',
   $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'CS', 'x') $$, 'hiérarchie');
@@ -190,8 +190,12 @@ SELECT pg_temp.echec('le profil DI n''existe plus (remplacé par SU)',
 SELECT pg_temp.verifie('dix profils exactement',
   (SELECT count(*) = 10 AND bool_and(code IN ('AD','SU','CD','CS','CF','CO','FS','MO','ES','SE')) FROM iam.profil));
 
-SELECT pg_temp.echec('numéro unique dans l''organisation, tous profils confondus',
-  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'CO', 'x', '00348') $$, 'operateur_id_numero_key');
+SELECT pg_temp.echec('numéro unique dans l''organisation et dans le profil',
+  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'MO', 'x', '00348') $$, 'compte_matricule_key');
+SELECT pg_temp.ok('le même numéro dans un autre profil est permis (SAPH-CO-00348 à côté de SAPH-MO-00348)',
+  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'CO', 'co348_saph', '00348') $$);
+SELECT pg_temp.verifie('...et le matricule reste distinct',
+  (SELECT matricule = 'SAPH-CO-00348' FROM iam.compte WHERE id = pg_temp.id('co348_saph')));
 SELECT pg_temp.echec('numéro : trop court',
   $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'CO', 'x', '123') $$, 'check constraint');
 SELECT pg_temp.echec('numéro : lettres refusées',
@@ -586,7 +590,7 @@ SELECT pg_temp.verifie('promotion : le matricule prend le nouveau profil (la ré
      FROM iam.compte WHERE id = pg_temp.id('co_saph')));
 SELECT pg_temp.verifie('promotion : l''ancien matricule est gardé en alias, avec le motif du changement de profil',
   (SELECT count(*) = 1 FROM iam.alias_matricule
-    WHERE compte_id = pg_temp.id('co_saph') AND ancien_matricule = 'SAPH-CO-' || (SELECT numero FROM iam.compte WHERE id = pg_temp.id('co_saph'))
+    WHERE compte_id = pg_temp.id('co_saph') AND ancien_matricule ~ '^SAPH-CO-[0-9]{5}$'
       AND motif = 'Changement de profil : Promotion 2026'));
 SELECT pg_temp.verifie('promotion : historique des profils (CO puis CS) avec motif',
   (SELECT string_agg(profil, ',' ORDER BY debut) = 'CO,CS' AND bool_or(motif = 'Promotion 2026')
@@ -629,8 +633,8 @@ SELECT pg_temp.motif('');
 SELECT pg_temp.echec('correction du matricule : motif obligatoire',
   $$ UPDATE iam.compte SET numero = '00777' WHERE id = pg_temp.id('cs2_saph') $$, 'motif est obligatoire');
 SELECT pg_temp.motif('Alignement sur le système de la SAPH');
-SELECT pg_temp.echec('correction du matricule : numéro déjà pris',
-  $$ UPDATE iam.compte SET numero = '00348' WHERE id = pg_temp.id('cs2_saph') $$, 'operateur_id_numero_key');
+SELECT pg_temp.echec('correction du matricule : numéro déjà pris dans le profil (celui du premier chef secteur)',
+  $$ UPDATE iam.compte SET numero = '00001' WHERE id = pg_temp.id('cs2_saph') $$, 'compte_matricule_key');
 SELECT pg_temp.ok('correction du matricule par l''administrateur',
   $$ UPDATE iam.compte SET numero = '00777' WHERE id = pg_temp.id('cs2_saph') $$);
 SELECT pg_temp.motif('');
@@ -638,10 +642,11 @@ SELECT pg_temp.verifie('correction : matricule et référence mis à jour',
   (SELECT matricule = 'SAPH-CS-00777' AND reference_compte = 'SAPH-CS-00777' FROM iam.compte WHERE id = pg_temp.id('cs2_saph')));
 SELECT pg_temp.verifie('correction : l''ancien matricule est conservé en alias avec motif',
   (SELECT count(*) = 1 FROM iam.alias_matricule
-    WHERE compte_id = pg_temp.id('cs2_saph') AND ancien_matricule = 'SAPH-CS-00003' AND motif = 'Alignement sur le système de la SAPH'));
+    WHERE compte_id = pg_temp.id('cs2_saph') AND ancien_matricule = 'SAPH-CS-00002' AND motif = 'Alignement sur le système de la SAPH'));
+SELECT pg_temp.acteur('cd_saph');
+SELECT pg_temp.echec('un ancien matricule n''est jamais attribué à un autre compte (SAPH-CS-00002)',
+  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'CS', 'x', '00002') $$, 'ancien matricule');
 SELECT pg_temp.acteur('cs_saph');
-SELECT pg_temp.echec('un ancien numéro n''est jamais attribué à un autre compte',
-  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'SE', 'x', '00003') $$, 'ancien matricule');
 UPDATE iam.compte SET matricule = 'SAPH-SE-99999' WHERE id = pg_temp.id('se_saph');
 SELECT pg_temp.verifie('un matricule modifié directement est ignoré (il est calculé à partir du profil et du numéro)',
   (SELECT matricule <> 'SAPH-SE-99999' AND matricule = 'SAPH-SE-' || numero FROM iam.compte WHERE id = pg_temp.id('se_saph')));
@@ -731,7 +736,7 @@ SELECT pg_temp.ok('compte créé par erreur : suppression logique possible',
   $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'SE', 'tmp_saph', '09999');
      UPDATE iam.compte SET supprime_le = now() WHERE id = pg_temp.id('tmp_saph') $$);
 SELECT pg_temp.echec('numéro d''un compte supprimé : jamais réutilisé',
-  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'SE', 'x', '09999') $$, 'operateur_id_numero_key');
+  $$ SELECT pg_temp.compte(pg_temp.id('saph'), 'SE', 'x', '09999') $$, 'compte_matricule_key');
 SELECT pg_temp.echec('un compte qui a un historique ne se supprime pas',
   $$ UPDATE iam.compte SET supprime_le = now() WHERE id = pg_temp.id('mo_saph') $$, 'a un historique');
 
@@ -891,7 +896,7 @@ SELECT pg_temp.verifie('audit : la promotion est tracée avec son motif et l''an
 SELECT pg_temp.verifie('audit : la correction d''un matricule est tracée avec motif et acteur administrateur',
   (SELECT count(*) = 1 FROM audit.evenement
     WHERE table_nom = 'compte' AND objet_id = pg_temp.id('cs2_saph')::text
-      AND nouvelles ->> 'numero' = '00777' AND anciennes ->> 'numero' = '00003'
+      AND nouvelles ->> 'numero' = '00777' AND anciennes ->> 'numero' = '00002'
       AND motif = 'Alignement sur le système de la SAPH' AND acteur_profil = 'AD'));
 SELECT pg_temp.verifie('audit : la désactivation d''un compte est tracée',
   (SELECT count(*) >= 1 FROM audit.evenement

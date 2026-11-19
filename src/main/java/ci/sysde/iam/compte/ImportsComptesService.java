@@ -144,10 +144,10 @@ class ImportsComptesService {
             if (!numero.isEmpty()) {
                 if (!numero.matches("[0-9]{5,7}")) {
                     erreurs.add("Numéro invalide : 5 à 7 chiffres.");
-                } else if (!numerosFichier.add(numero)) {
-                    erreurs.add("Numéro en double dans le fichier.");
-                } else if (numerosPris.contains(numero)) {
-                    erreurs.add("Numéro déjà pris par un compte ou un ancien matricule de l'opérateur.");
+                } else if (!numerosFichier.add(profil + "|" + numero)) {
+                    erreurs.add("Numéro en double dans le fichier pour ce profil.");
+                } else if (numerosPris.contains(profil + "|" + numero)) {
+                    erreurs.add("Numéro déjà pris dans ce profil par un compte ou un ancien matricule de l'opérateur.");
                 }
             }
 
@@ -318,14 +318,16 @@ class ImportsComptesService {
                 .param("e", emails).query(String.class).list());
     }
 
+    /** Numéros déjà pris, sous la forme « PROFIL|NUMÉRO » : les numéros se suivent par profil. */
     private Set<String> numerosExistants(UUID operateur, CsvLecture.Resultat csv) {
         List<String> numeros = csv.lignes().stream().map(l -> l.valeurs().getOrDefault("numero", "")).filter(n -> n.matches("[0-9]{5,7}")).distinct().toList();
         if (numeros.isEmpty()) {
             return Set.of();
         }
         return new HashSet<>(jdbc.sql("""
-                        select numero from iam.compte where operateur_id = :o and numero in (:n)
-                        union select ancien_numero from iam.alias_matricule where operateur_id = :o and ancien_numero in (:n)
+                        select profil || '|' || numero from iam.compte where operateur_id = :o and numero in (:n)
+                        union select split_part(ancien_matricule, '-', 2) || '|' || ancien_numero from iam.alias_matricule
+                               where operateur_id = :o and ancien_numero in (:n) and ancien_matricule ~ '^[A-Z0-9]{2,8}-[A-Z]{2}-[0-9]{5,7}$'
                         """).param("o", operateur).param("n", numeros).query(String.class).list());
     }
 

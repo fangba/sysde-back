@@ -47,10 +47,20 @@ class ComptesIntegrationTest extends AbstractIntegrationTest {
         // un CS crée un moniteur avec son numéro historique
         Session mo = creer(c.cs().client(), "Moniteur", "MO", c.operateur(), "00348");
         assertThat(mo.matricule()).isEqualTo("NUM-MO-00348");
-        // numéro déjà pris : refusé
-        var doublon = c.cs().client().post().uri("/comptes").contentType(MediaType.APPLICATION_JSON)
+        // les numéros se suivent par profil : le chef de département et le chef secteur de la chaîne ont tous deux le numéro 00001
+        assertThat(c.cd().matricule()).isEqualTo("NUM-CD-00001");
+        assertThat(c.cs().matricule()).isEqualTo("NUM-CS-00001");
+        // le même numéro dans un autre profil n'est pas un doublon : NUM-CO-00348 à côté de NUM-MO-00348
+        var autreProfil = c.cs().client().post().uri("/comptes").contentType(MediaType.APPLICATION_JSON)
                 .body(corps("Autre", "CO", c.operateur(), "00348")).retrieve().toEntity(OBJET);
+        assertThat(autreProfil.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        @SuppressWarnings("unchecked") var autreCompte = (Map<String, Object>) autreProfil.getBody().get("account");
+        assertThat(autreCompte).containsEntry("matricule", "NUM-CO-00348");
+        // même profil, même numéro : refusé, et le message nomme le matricule
+        var doublon = c.cs().client().post().uri("/comptes").contentType(MediaType.APPLICATION_JSON)
+                .body(corps("Doublon", "MO", c.operateur(), "00348")).retrieve().toEntity(OBJET);
         assertThat(doublon.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat((String) doublon.getBody().get("message")).contains("NUM-MO-00348");
         // le matricule est contrôlé en entier : acronyme de l'opérateur, profil du compte, numéro
         BiFunction<String, String, org.springframework.http.ResponseEntity<Map<String, Object>>> avecMatricule = (nom, matricule) -> {
             var corps = corps(nom, "MO", c.operateur(), null);
@@ -342,6 +352,36 @@ class ComptesIntegrationTest extends AbstractIntegrationTest {
                 .body(Map.of("matricule", matricule, "password", motDePasse)).retrieve().toBodilessEntity().getStatusCode();
     }
 
+    @Test
+    void unChangementDeProfilGardeLeNumeroSiIlEstLibreDansLeNouveauProfilSinonDonneLeSuivant() {
+        Chaine c = chaine("NPR");
+        Session co = creer(c.cs().client(), "PromuNpr", "CO", c.operateur(), "00700");
+        Session cf = creer(c.cs().client(), "DejaCf", "CF", c.operateur(), "00700");     // même numéro, autre profil : permis
+        assertThat(co.matricule()).isEqualTo("NPR-CO-00700");
+        assertThat(cf.matricule()).isEqualTo("NPR-CF-00700");
+
+        // promotion du CO en CF : le numéro 00700 est pris dans ce profil, le compte reçoit le suivant (00701)
+        var promu = c.cs().client().put().uri("/comptes/" + co.id() + "/profil").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("profile", "CF", "reason", "Promotion")).retrieve().toEntity(OBJET);
+        assertThat(promu.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(promu.getBody()).containsEntry("matricule", "NPR-CF-00701").containsEntry("number", "00701");
+        assertThat(jdbc.sql("select matricule from iam.compte where id = :id").param("id", cf.id()).query(String.class).single())
+                .isEqualTo("NPR-CF-00700");                                   // l'autre compte ne bouge pas
+        assertThat(jdbc.sql("select ancien_matricule from iam.alias_matricule where compte_id = :id").param("id", co.id())
+                .query(String.class).list()).containsExactly("NPR-CO-00700");
+
+        // un compte sans collision garde son numéro en changeant de profil
+        Session fs = creer(c.cs().client(), "LibreNpr", "FS", c.operateur(), "00800");
+        var change = c.cs().client().put().uri("/comptes/" + fs.id() + "/profil").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("profile", "ES", "reason", "Mutation")).retrieve().toEntity(OBJET);
+        assertThat(change.getBody()).containsEntry("matricule", "NPR-ES-00800");
+        // l'ancien matricule d'un compte n'est jamais réattribué, même par un autre compte du même profil
+        var reprise = c.cs().client().post().uri("/comptes").contentType(MediaType.APPLICATION_JSON)
+                .body(corps("RepriseNpr", "FS", c.operateur(), "00800")).retrieve().toEntity(OBJET);
+        assertThat(reprise.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat((String) reprise.getBody().get("message")).contains("NPR-FS-00800");
+    }
+
     // ------------------------------------------------------------------ affectations et reprise
 
     @SuppressWarnings("unchecked")
@@ -494,7 +534,7 @@ class ComptesIntegrationTest extends AbstractIntegrationTest {
                 + "Coulibaly;Ali;ali@imp.test;;MO;;16;" + lot + ";Nord\n"                       // 4  valide au contrôle, refusée par la base : un seul moniteur par section
                 + "Dosso;Awa;pasunmail;;MO;;;;\n"                                                // 5  e-mail invalide
                 + "Ettien;Paul;paul@imp.test;;XX;;;;\n"                                          // 6  profil inconnu
-                + "Fofana;Zoe;zoe@imp.test;;CF;00700;;;\n"                                       // 7  numéro en double dans le fichier
+                + "Fofana;Zoe;zoe@imp.test;;MO;00700;;;\n"                                       // 7  numéro en double dans le fichier (même profil)
                 + "Gnagne;Luc;JEAN.AKA@imp.test;;CO;;;;\n"                                       // 8  e-mail en double dans le fichier
                 + "Hien;Ben;ben@imp.test;;CS;;;;\n"                                              // 9  un CS ne crée pas un CS
                 + "Irie;Max;max@imp.test;;ES;;99;;\n"                                            // 10 secteur inconnu

@@ -160,7 +160,9 @@ class ComptesService {
                 .param("o", in.operatorId()).query(Boolean.class).single()) {
             throw invalide("Opérateur inconnu ou inactif.");
         }
-        String numero = numeroDuMatricule(in.matricule(), in.number(), acronymeDe(in.operatorId()), in.profile());
+        String acronyme = acronymeDe(in.operatorId());
+        String numero = numeroDuMatricule(in.matricule(), in.number(), acronyme, in.profile());
+        exigerMatriculeLibre(in.operatorId(), acronyme, in.profile(), numero, null);
         verifierEmailLibre(acteur, in.email(), null);
         UUID utilisateur = jdbc.sql("insert into iam.utilisateur (nom, prenoms, email, telephone) values (:n, :p, :e, :t) returning id")
                 .param("n", in.lastName().strip()).param("p", in.firstName().strip())
@@ -280,6 +282,7 @@ class ComptesService {
         if (compte.number().equals(numero)) {
             throw conflit("Le compte a déjà ce numéro.");
         }
+        exigerMatriculeLibre(compte.operatorId(), compte.operatorAcronym(), compte.profile(), numero, id);
         poserMotif(motif);
         jdbc.sql("update iam.compte set numero = :n where id = :id").param("n", numero).param("id", id).update();
         etats.invalider(id);
@@ -287,6 +290,31 @@ class ComptesService {
     }
 
     // ------------------------------------------------------------------ utilitaires
+
+    /**
+     * Les numéros se suivent par profil : {@code IDH-CD-00001} et {@code IDH-CS-00001} sont deux matricules différents et
+     * coexistent. Un matricule est refusé s'il est déjà celui d'un compte, ou celui d'un ancien matricule de l'organisation
+     * (jamais réattribué). {@code numero} absent : le serveur attribue le suivant du profil, rien à contrôler.
+     */
+    private void exigerMatriculeLibre(UUID operateur, String acronyme, String profil, String numero, UUID sauf) {
+        if (numero == null || acronyme == null) {
+            return;
+        }
+        String matricule = acronyme + "-" + profil + "-" + numero;
+        boolean pris = jdbc.sql("""
+                        select exists (select 1 from iam.compte c
+                                        where c.operateur_id = :o and c.profil = :p and c.numero = :n
+                                          and (cast(:sauf as uuid) is null or c.id <> :sauf))
+                            or exists (select 1 from iam.alias_matricule am
+                                        where am.operateur_id = :o and am.ancien_matricule = :m
+                                          and (cast(:sauf as uuid) is null or am.compte_id <> :sauf))
+                        """)
+                .param("o", operateur).param("p", profil).param("n", numero).param("m", matricule).param("sauf", sauf)
+                .query(Boolean.class).single();
+        if (pris) {
+            throw conflit("Le matricule " + matricule + " est déjà attribué.");
+        }
+    }
 
     private String acronymeDe(UUID operateur) {
         return jdbc.sql("select acronyme from referentiel.operateur where id = :o and supprime_le is null")
