@@ -1,6 +1,6 @@
 -- Pour repartir d'une base propre avec les DEUX administrateurs (FIRCA et APROMAC), voir docker/dev-reinitialiser.sql.
 -- Premier compte administrateur FIRCA, POUR LE DÉVELOPPEMENT UNIQUEMENT.
--- Matricule : FIRCA-AD-00001      Mot de passe : admin123
+-- Matricule : FIRCA-AD-00001      Mot de passe : firca2026
 -- Ne jamais exécuter ni conserver ce mot de passe en production.
 --
 -- Usage (depuis sysde-back) :
@@ -30,9 +30,9 @@ BEGIN
 
     -- numéro et matricule (FIRCA-AD-00001) sont attribués par le trigger de création
     INSERT INTO iam.compte (utilisateur_id, operateur_id, profil, statut, mot_de_passe_hash, doit_changer_mot_de_passe)
-    VALUES (v_utilisateur, v_operateur, 'AD', 'ACTIF', crypt('admin123', gen_salt('bf', 12)), false);
+    VALUES (v_utilisateur, v_operateur, 'AD', 'ACTIF', crypt('firca2026', gen_salt('bf', 12)), false);
 
-    RAISE NOTICE 'Compte créé : FIRCA-AD-00001 / admin123';
+    RAISE NOTICE 'Compte créé : FIRCA-AD-00001 / firca2026';
 END $$;
 
 DROP EXTENSION IF EXISTS pgcrypto;

@@ -6,7 +6,7 @@
 --     programme et leurs fréquences, critères d'évaluation, paramètres, secteurs et lots ;
 --   * les opérateurs (organismes et opérateurs techniques), tels qu'ils sont dans la base.
 -- Puis crée deux administrateurs, avec la nomenclature ACRONYME-PROFIL-NUMÉRO :
---   FIRCA-AD-00001     et     APROMAC-AD-00001      Mot de passe (les deux) : admin123
+--   FIRCA-AD-00001  /  firca2026        et        APROMAC-AD-00001  /  apromac2026
 -- Aucun changement de mot de passe n'est exigé à la première connexion.
 --
 -- Usage (depuis sysde-back) :
@@ -39,9 +39,9 @@ DECLARE
     v_utilisateur uuid;
 BEGIN
     FOR r IN SELECT * FROM (VALUES
-        ('FIRCA',   'admin@firca.local'),
-        ('APROMAC', 'admin@apromac.local')
-    ) AS t(acronyme, email) LOOP
+        ('FIRCA',   'admin@firca.local',   'firca2026'),
+        ('APROMAC', 'admin@apromac.local', 'apromac2026')
+    ) AS t(acronyme, email, mot_de_passe) LOOP
         SELECT id INTO STRICT v_operateur
           FROM referentiel.operateur WHERE acronyme = r.acronyme AND supprime_le IS NULL;
 
@@ -50,7 +50,7 @@ BEGIN
         RETURNING id INTO v_utilisateur;
 
         INSERT INTO iam.compte (utilisateur_id, operateur_id, profil, statut, mot_de_passe_hash, doit_changer_mot_de_passe)
-        VALUES (v_utilisateur, v_operateur, 'AD', 'ACTIF', crypt('admin123', gen_salt('bf', 12)), false);
+        VALUES (v_utilisateur, v_operateur, 'AD', 'ACTIF', crypt(r.mot_de_passe, gen_salt('bf', 12)), false);
     END LOOP;
 END $$;
 
