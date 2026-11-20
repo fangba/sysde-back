@@ -106,4 +106,11 @@ public final class RealisationDtos {
 
     public record Criterion(String code, String label, int order) {
     }
+
+    /**
+     * Photo d'une réalisation (fiche ; le fichier se télécharge à part). {@code takenAt} : date réelle de la prise de vue si
+     * l'appareil l'a donnée ; {@code receivedAt} : réception par le serveur.
+     */
+    public record Photo(UUID id, UUID realisationId, String contentType, int size, OffsetDateTime takenAt, OffsetDateTime receivedAt) {
+    }
 }

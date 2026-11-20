@@ -42,6 +42,11 @@ class StockageLocal implements StockageObjets {
         }
     }
 
+    @Override
+    public boolean existe(String cle) {
+        return Files.isRegularFile(resoudre(cle));
+    }
+
     private Path resoudre(String cle) {
         Path chemin = racine.resolve(cle).normalize();
         if (!chemin.startsWith(racine)) {

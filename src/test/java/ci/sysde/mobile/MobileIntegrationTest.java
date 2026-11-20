@@ -90,7 +90,14 @@ class MobileIntegrationTest extends AbstractIntegrationTest {
                 .body(Map.of("reason", "Départ")).retrieve().toEntity(OBJET))).isEqualTo(HttpStatus.OK);
 
         // il peut envoyer ce qu'il a saisi, créer un participant et signaler son appareil…
-        assertThat(envoyer(co.client(), UUID.randomUUID(), ligne)).isEqualTo(HttpStatus.OK);
+        UUID realisation = UUID.randomUUID();
+        assertThat(envoyer(co.client(), realisation, ligne)).isEqualTo(HttpStatus.OK);
+        // …y compris les photos de cette réalisation (fichier JPEG), mais pas les relire
+        assertThat(statut(co.client().put().uri("/realisations/" + realisation + "/photos/" + UUID.randomUUID())
+                .contentType(MediaType.IMAGE_JPEG).body(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3})
+                .retrieve().toEntity(OBJET))).isEqualTo(HttpStatus.OK);
+        assertThat(statut(co.client().get().uri("/realisations/" + realisation + "/photos").retrieve().toEntity(OBJET)))
+                .isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(statut(co.client().post().uri("/participants").contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("lastName", "Hors-ligne", "firstName", "Test")).retrieve().toEntity(OBJET))).isEqualTo(HttpStatus.CREATED);
         assertThat(statut(co.client().post().uri("/mobile/synchronisation").contentType(MediaType.APPLICATION_JSON)
@@ -115,6 +122,9 @@ class MobileIntegrationTest extends AbstractIntegrationTest {
         jdbc.sql("update iam.compte set desactive_le = now() - interval '31 days' where id = :id").param("id", co.id()).update();
         etats.invalider();
         assertThat(envoyer(renouvele, UUID.randomUUID(), ligne)).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(statut(renouvele.put().uri("/realisations/" + realisation + "/photos/" + UUID.randomUUID())
+                .contentType(MediaType.IMAGE_JPEG).body(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1}).retrieve().toEntity(OBJET)))
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(statut(anonyme().post().uri("/auth/refresh").contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("refreshToken", refresh.getBody().get("refreshToken"))).retrieve().toEntity(OBJET)))
                 .isEqualTo(HttpStatus.UNAUTHORIZED);

@@ -59,7 +59,7 @@ class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         // Compte désactivé depuis peu (envoi seul) : uniquement l'envoi de ce qui a été saisi hors ligne.
-                        .requestMatchers(HttpMethod.PUT, "/realisations/*", "/participants/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/realisations/*", "/realisations/*/photos/*", "/participants/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/participants", "/mobile/synchronisation").authenticated()
                         .anyRequest().access((auth, contexte) -> new AuthorizationDecision(
                                 auth.get() instanceof JwtAuthenticationToken jeton && jeton.isAuthenticated()
