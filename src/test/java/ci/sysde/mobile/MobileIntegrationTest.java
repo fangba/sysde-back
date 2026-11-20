@@ -49,6 +49,10 @@ class MobileIntegrationTest extends AbstractIntegrationTest {
         assertThat((Map<String, Object>) b.get("account")).containsEntry("profile", "MO");
         assertThat((List<?>) ((Map<String, Object>) b.get("plan")).get("lines")).hasSize(1);
         assertThat((List<?>) b.get("activities")).isNotEmpty();
+        // le référentiel des rubriques du poste : planifiables ET non planifiables (découverte du verger du moniteur)
+        var codes = ((List<Map<String, Object>>) b.get("activities")).stream().map(x -> (String) x.get("code")).toList();
+        assertThat(codes).contains("VISITE_PLANTATION", "GROUPE_VULGARISATION", "PERFECTIONNEMENT_IN_SITU", "DECOUVERTE_VERGER")
+                .doesNotContain("FORMATION_INITIALE", "VISITE_INTERVENTION");
         assertThat((List<?>) b.get("criteria")).hasSize(5);
         assertThat(((List<Map<String, Object>>) b.get("lots")).stream().map(l -> l.get("id")).toList())
                 .contains(s.equipe().lots().get(0).toString());

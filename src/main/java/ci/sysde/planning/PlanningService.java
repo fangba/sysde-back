@@ -76,10 +76,20 @@ public class PlanningService {
     /** Activités que le profil de l'appelant peut planifier, avec leurs fréquences (lecture seule). */
     @Transactional(readOnly = true)
     public List<PlanActivity> activites(Acteur acteur) {
-        return activitesDuProfil(acteur.profil());
+        return activitesDuProfil(acteur.profil(), true);
     }
 
-    private List<PlanActivity> activitesDuProfil(String profil) {
+    /**
+     * Activités que le profil de l'appelant peut <b>réaliser</b> : les planifiables et celles qui se font sur le terrain
+     * sans ligne de planning (découverte du verger). Sert l'amorçage du mobile, qui en déduit les rubriques proposées à
+     * chaque poste ; les écrans de planning du web gardent {@link #activites}.
+     */
+    @Transactional(readOnly = true)
+    public List<PlanActivity> activitesRealisables(Acteur acteur) {
+        return activitesDuProfil(acteur.profil(), false);
+    }
+
+    private List<PlanActivity> activitesDuProfil(String profil, boolean planifiablesSeulement) {
         Map<UUID, PlanActivity> par = new LinkedHashMap<>();
         Map<UUID, List<Frequency>> frequences = new HashMap<>();
         jdbc.sql("""
@@ -87,10 +97,10 @@ public class PlanningService {
                                ap.nombre, ap.periode, ap.par, ap.superficie_min_ha, ap.superficie_max_ha, ap.regle
                           from planning.activite a
                           join planning.activite_profil ap on ap.activite_id = a.id and ap.profil = :profil and ap.supprime_le is null
-                         where a.supprime_le is null and a.actif and a.planifiee
+                         where a.supprime_le is null and a.actif and (a.planifiee or not :planifiables)
                          order by a.ordre, ap.superficie_min_ha nulls first
                         """)
-                .param("profil", profil)
+                .param("profil", profil).param("planifiables", planifiablesSeulement)
                 .query((rs, n) -> {
                     UUID id = rs.getObject("id", UUID.class);
                     frequences.computeIfAbsent(id, k -> new ArrayList<>()).add(new Frequency(rs.getObject("nombre", Integer.class),
@@ -151,7 +161,7 @@ public class PlanningService {
                 l.activityId(), l.lotId(), l.lotId() == null ? null : lots.get(l.lotId()), l.sectionId(),
                 l.sectionId() == null ? null : sections.get(l.sectionId()),
                 l.plantationRef() == null || l.plantationRef().isBlank() ? null : l.plantationRef().strip(), l.groupId())).toList();
-        return activitesDuProfil(acteur.profil()).stream()
+        return activitesDuProfil(acteur.profil(), true).stream()
                 .map(a -> ControleFrequences.controler(a, vues.stream().filter(l -> l.activityId().equals(a.id())).toList()))
                 .toList();
     }
@@ -165,7 +175,7 @@ public class PlanningService {
     /** Une ligne de résultat par activité du profil du titulaire ; {@code seulement} restreint à une activité. */
     private List<FrequencyCheck> controler(PlanRow plan, UUID seulement) {
         AnnualPlan complet = construire(plan);
-        return activitesDuProfil(complet.account().profile()).stream()
+        return activitesDuProfil(complet.account().profile(), true).stream()
                 .filter(a -> seulement == null || a.id().equals(seulement))
                 .map(a -> ControleFrequences.controler(a, complet.lines().stream().filter(l -> l.activityId().equals(a.id())).toList()))
                 .toList();

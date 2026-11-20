@@ -72,7 +72,7 @@ class MobileService {
                 .param("c", acteur.compteId()).query(Long.class).single();
         return new Bundle(OffsetDateTime.now(horloge), an,
                 new Me(acteur.compteId(), acteur.matricule(), acteur.profil(), acteur.operateurId()), plan,
-                planning.activites(acteur), realisations.criteres(), secteurs.secteurs(acteur), secteurs.lots(acteur),
+                planning.activitesRealisables(acteur), realisations.criteres(), secteurs.secteurs(acteur), secteurs.lots(acteur),
                 sections.sections(acteur), sections.groupes(acteur), etats, nonLues);
     }
 
