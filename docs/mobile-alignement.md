@@ -1,5 +1,8 @@
 # Alignement mobile ↔ back (lecture du 18/11/2026, mis à jour le 19/11/2026 : format du matricule)
 
+> **Point d'étape au 20/11/2026.** Écarts de ce document : **E1** (participants) tranché : l'agent compose sa liste (recherche `GET /participants`, création `POST /participants`), les groupes ont leurs membres (`GET /groupes/{id}/membres`) ; **E2** (identifiants) fait : UUID de ligne, UUID v7 de réalisation conservé ; **E3** (granularité) fait : un état complet par activité ; **E5** fait pour `startedAt`, `endedAt`, position et `observations` (le texte du rapport est `observations`) ; **E6** tranché : le mobile ne montre que les lignes d'un plan ou d'une activité **validés** (identifiants stables) ; **E10** (photos) fait, voir `decisions-back.md`. **Restent ouverts** : **E4** (présence par jour, donc formations longues non envoyables), **E7** (la plantation n'a que sa référence), **E8** (type « foire »), **E9** (anomalies). Le détail et le reste à faire côté mobile : `sysde-mobile/HANDOFF-MOBILE.md`.
+
+
 Lecture seule : rien n'a été modifié dans `sysde-mobile`. Sources : `MOBILE-CONTEXTE.md`, le code Flutter (`lib/`, 88 fichiers, lu pour les couches données et domaine, la file d'envoi, la base locale, les écrans de synchronisation et de mise à jour du planning) et le back tel qu'il est (`/mobile/amorcage`, `/realisations`, `/participants`, `/auth/*`).
 Ce document remplace les §4 et §5 de `MOBILE-CONTEXTE.md`, périmés depuis l'API mobile du 15/11 et le jeton à 15 min du 18/11. Légende : **[écart]** le mobile et le back ne se correspondent pas · **[décision]** à trancher par Franck / le client · **[à vérifier]** non lu ou non testé.
 
