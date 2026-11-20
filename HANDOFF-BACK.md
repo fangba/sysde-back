@@ -8,7 +8,7 @@ Règle permanente : quand une route ou une règle change, mets à jour `docs/end
 
 ## Stack et exécution
 - Spring Boot 4.1.0, Java 25, Maven. PostgreSQL 18 + PostGIS en Docker (`docker/compose.yml`, conteneur `docker-db-1`, port **5433**, base/utilisateur/mot de passe `sysde`). Flyway seul maître du schéma (migrations `V1` à `V10` dans `src/main/resources/db/migration`), Hibernate en `validate`.
-- Comptes de développement : `docker/dev-admin.sql` (FIRCA-AD-00001, mot de passe `firca2026`) ou, pour repartir d'une base propre avec les deux administrateurs FIRCA et APROMAC, `docker/dev-reinitialiser.sql` puis `docker/dev-comptes-saph.sql` (un compte par profil chez SAPH).
+- Comptes de développement : `docker/dev-admin.sql` (FIRCA-AD-00001, mot de passe `firca2026`) ou, pour repartir d'une base propre avec les deux administrateurs FIRCA et APROMAC, `docker/dev-reinitialiser.sql` puis `docker/dev-comptes-saph.sql` (un compte par profil chez SAPH, mot de passe `Firca-Dev-2026`, matricules `SAPH-CS-00001`, `SAPH-MO-00001`…). Pour essayer le **mobile**, ajouter `docker/dev-planning-mobile.sql` (relançable) : sans lui la connexion réussit mais l'écran reste vide, car le mobile n'affiche que les plannings validés d'un technicien affecté. Il crée le contrat de SAPH et l'attribution du secteur 01, deux sections, les affectations, 8 saigneurs, le groupe « Espoir » (6 membres) et le planning validé de l'année du moniteur (`SAPH-MO-00001`) et du contrôleur de saignée (`SAPH-CF-00001`).
 - Front Angular : `D:\projet_sysde\sysde-front`. Mobile Flutter : `D:\projet_sysde\sysde-mobile`. Ne les modifie pas sans demande.
 
 ## État du code (paquets `ci.sysde`)
