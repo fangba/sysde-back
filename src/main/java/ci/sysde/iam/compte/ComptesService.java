@@ -168,7 +168,7 @@ class ComptesService {
                 .param("n", in.lastName().strip()).param("p", in.firstName().strip())
                 .param("e", vide(in.email())).param("t", vide(in.phone()))
                 .query(UUID.class).single();
-        String motDePasse = MotDePasseTemporaire.generer();
+        String motDePasse = MotDePasseTemporaire.PAR_DEFAUT;
         // La base contrôle la hiérarchie (qui crée quel profil), le type d'organisme, la permission et attribue le matricule.
         UUID id = jdbc.sql("""
                         insert into iam.compte (utilisateur_id, operateur_id, profil, numero, statut, mot_de_passe_hash, doit_changer_mot_de_passe)

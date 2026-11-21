@@ -41,7 +41,7 @@ class ImportsComptesService {
     private static final int ERREURS_AFFICHEES = 200;
     static final List<String> COLONNES = List.of("nom", "prenoms", "email", "telephone", "profil", "numero", "secteur", "lot", "section");
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
-    /** Mots de passe temporaires : 12 caractères aléatoires, changés dès la première connexion ; coût réduit pour tenir 1 000 comptes. */
+    /** Mot de passe par défaut des comptes importés (à changer par l'utilisateur, sans obligation) ; coût réduit pour tenir 1 000 comptes. */
     private static final BCryptPasswordEncoder ENCODEUR_TEMPORAIRE = new BCryptPasswordEncoder(10);
 
     private final JdbcClient jdbc;
@@ -249,14 +249,14 @@ class ImportsComptesService {
         return lire(acteur, id);
     }
 
-    /** Crée les comptes des lignes valides. Les mots de passe temporaires ne sont renvoyés qu'ici, une seule fois. */
+    /** Crée les comptes des lignes valides. Le mot de passe par défaut est renvoyé ici, avec chaque compte. */
     ImportResult appliquer(Acteur acteur, UUID id) {
         var entete = possede(acteur, id);
         if (!"PRET".equals(entete.statut())) {
             throw conflit("Cet import n'est pas prêt à être appliqué (statut : " + entete.statut() + ").");
         }
         List<LigneStockee> aCreer = store.lignes(id).stream().filter(LigneStockee::valide).toList();
-        List<String> motsDePasse = aCreer.stream().map(l -> MotDePasseTemporaire.generer()).toList();
+        List<String> motsDePasse = aCreer.stream().map(l -> MotDePasseTemporaire.PAR_DEFAUT).toList();
         // Le hachage est coûteux : en parallèle (1 000 comptes en quelques secondes plutôt qu'en minutes).
         List<String> hash = motsDePasse.parallelStream().map(ENCODEUR_TEMPORAIRE::encode).toList();
 

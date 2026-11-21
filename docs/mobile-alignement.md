@@ -78,7 +78,7 @@ Le mobile a un champ `anomaly` (hors secteur, durée courte, doublon, sans posit
 - **Ouverture sans réseau** : directe, depuis la session stockée. Aucun appel réseau n'est fait tant que l'agent travaille.
 - **Envoi** : l'application rafraîchit le jeton d'accès (15 min) avec le jeton de rafraîchissement, puis envoie. La rotation impose de **garder le nouveau jeton avant d'envoyer** ; si la réponse du rafraîchissement est perdue (réseau), le jeton est réutilisé et la famille coupée : reconnexion complète. **[décision]** un délai de grâce côté back pour ce cas (déjà ouvert dans le contexte §4).
 - **Au bout de 30 jours sans réseau** : jeton de rafraîchissement expiré, reconnexion avec le mot de passe avant d'envoyer ; les données locales restent. **[décision]** durée adaptée aux tournées longues ?
-- **Mot de passe temporaire** : `mustChangePassword` renvoie vers `POST /auth/mot-de-passe` avant tout (403 `MOT_DE_PASSE_TEMPORAIRE` ailleurs).
+- **Mot de passe par défaut** (`sysde`, depuis le 21/11/2026) : `mustChangePassword` est **informatif**, plus rien n'est bloqué (le code 403 `MOT_DE_PASSE_TEMPORAIRE` a disparu). Le mobile ne refuse plus la connexion ; le changement se fait sur le web (`POST /auth/mot-de-passe`).
 - **Compte désactivé** : 403 hors envoi ; l'application ne tente alors que l'envoi (30 jours) ; 401 `SESSION_EXPIREE` ensuite.
 
 ### Changement du matricule (19/11/2026) : ce que le mobile doit prendre en compte

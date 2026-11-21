@@ -4,8 +4,20 @@ import java.security.SecureRandom;
 
 import ci.sysde.iam.auth.PasswordPolicy;
 
-/** Mot de passe temporaire remis par le responsable (COM-04) : respecte la règle de robustesse, sans caractères ambigus. */
+/**
+ * Mots de passe remis à la création ou à la réinitialisation d'un compte.
+ * <ul>
+ *   <li>{@link #PAR_DEFAUT} : mot de passe de tout compte <b>créé</b> (création, import). Décision de Franck (21/11/2026) :
+ *       identique pour tous, l'utilisateur est invité à le changer mais n'y est pas obligé. Il n'obéit volontairement pas à
+ *       {@link PasswordPolicy} (5 caractères) : la règle ne vaut que pour un mot de passe <em>choisi</em>, ce qui interdit
+ *       aussi de le « rechoisir » comme mot de passe personnel.</li>
+ *   <li>{@link #generer()} : mot de passe aléatoire de 12 caractères, sans caractères ambigus, pour la <b>réinitialisation</b>.</li>
+ * </ul>
+ */
 final class MotDePasseTemporaire {
+
+    /** Mot de passe initial de tout compte créé. */
+    static final String PAR_DEFAUT = "sysde";
 
     private static final String MAJ = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String MIN = "abcdefghijkmnpqrstuvwxyz";

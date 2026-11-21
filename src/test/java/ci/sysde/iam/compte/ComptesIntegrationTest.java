@@ -29,10 +29,10 @@ class ComptesIntegrationTest extends AbstractIntegrationTest {
         assertThat((String) compte.get("matricule")).matches("HIE-[A-Z]{2}-[0-9]{5}");
         assertThat((String) compte.get("reference")).isEqualTo(compte.get("matricule"));
         assertThat(compte).containsEntry("status", "ACTIF").containsEntry("mustChangePassword", true);
-        assertThat((String) r.getBody().get("temporaryPassword")).hasSize(12);
+        assertThat((String) r.getBody().get("temporaryPassword")).isEqualTo("sysde");
         assertThat(compte).doesNotContainKey("password").doesNotContainKey("passwordHash");
 
-        // le mot de passe temporaire permet de se connecter, avec l'obligation de le changer
+        // le mot de passe par défaut permet de se connecter ; le compte est marqué « à changer »
         var login = RestClient.builder().baseUrl("http://localhost:" + port).defaultStatusHandler(s -> true, (q, p) -> { }).build()
                 .post().uri("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("matricule", compte.get("matricule"), "password", r.getBody().get("temporaryPassword")))
@@ -225,31 +225,42 @@ class ComptesIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void unMotDePasseTemporaireNeLaisseQueLeChangementDuMotDePasse() {
+    void unCompteAuMotDePasseParDefautTravailleNormalementEtLeSignale() {
         Chaine c = chaine("TMP");
         Session mo = creerTemporaire(c.cs().client(), "Temporaire", "MO", c.operateur(), null);
-        // consulter son profil, oui ; le reste est fermé, avec un code que le front reconnaît
+        assertThat(mo.motDePasse()).isEqualTo("sysde");
+        // rien n'est fermé : l'utilisateur est invité à changer son mot de passe, pas contraint
         assertThat(mo.client().get().uri("/auth/moi").retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.OK);
-        var ferme = mo.client().get().uri("/comptes").retrieve().toEntity(OBJET);
-        assertThat(ferme.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(ferme.getBody()).containsEntry("code", "MOT_DE_PASSE_TEMPORAIRE");
-        assertThat(mo.client().get().uri("/carte/catalogue").retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        // le changement de mot de passe lève le verrou aussitôt, avec le même jeton
-        assertThat(mo.client().post().uri("/auth/mot-de-passe").contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("currentPassword", mo.motDePasse(), "newPassword", "Nouveau-mdp-2026!"))
-                .retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(mo.client().get().uri("/carte/catalogue").retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.OK);
+        // la connexion le signale tant que le mot de passe n'est pas changé
+        var login = RestClient.builder().baseUrl("http://localhost:" + port).defaultStatusHandler(s -> true, (q, p) -> { }).build()
+                .post().uri("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("matricule", mo.matricule(), "password", "sysde")).retrieve().toEntity(OBJET);
+        assertThat(login.getBody()).containsEntry("mustChangePassword", true);
+        // le changer lève le signalement ; le mot de passe par défaut ne peut pas être « rechoisi » (moins de 8 caractères)
+        assertThat(mo.client().post().uri("/auth/mot-de-passe").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("currentPassword", "sysde", "newPassword", "sysde"))
+                .retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(mo.client().post().uri("/auth/mot-de-passe").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("currentPassword", "sysde", "newPassword", "Nouveau-mdp-2026!"))
+                .retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        var apres = RestClient.builder().baseUrl("http://localhost:" + port).defaultStatusHandler(s -> true, (q, p) -> { }).build()
+                .post().uri("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("matricule", mo.matricule(), "password", "Nouveau-mdp-2026!")).retrieve().toEntity(OBJET);
+        assertThat(apres.getBody()).containsEntry("mustChangePassword", false);
     }
 
     @Test
-    void reinitialiserVerrouDeNouveauLeCompteJusquAuChangement() throws Exception {
+    void reinitialiserDonneUnMotDePasseAleatoireEtSignaleLeChangementSansBloquer() throws Exception {
         Chaine c = chaine("RVT");
         Session co = creer(c.cs().client(), "Reverrou", "CO", c.operateur(), null);
         Thread.sleep(1100);                                   // les jetons portent une date à la seconde
         var reset = c.cs().client().post().uri("/comptes/" + co.id() + "/reinitialisation").contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of()).retrieve().toEntity(OBJET);
-        Session apres = ouvrir(co.id(), co.matricule(), (String) reset.getBody().get("temporaryPassword"));
-        assertThat(apres.client().get().uri("/carte/catalogue").retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        String temporaire = (String) reset.getBody().get("temporaryPassword");
+        assertThat(temporaire).hasSize(12).isNotEqualTo("sysde");
+        Session apres = ouvrir(co.id(), co.matricule(), temporaire);
+        assertThat(apres.client().get().uri("/carte/catalogue").retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test

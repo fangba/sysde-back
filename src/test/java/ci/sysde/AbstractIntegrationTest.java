@@ -192,7 +192,7 @@ public abstract class AbstractIntegrationTest {
 
     protected static final String MOT_DE_PASSE_PERSONNEL = "Mdp-personnel-2026!";
 
-    /** Un compte prêt à servir : le mot de passe temporaire est changé tout de suite (sinon le compte est verrouillé), puis nouvelle connexion. */
+    /** Un compte prêt à servir : le mot de passe par défaut est changé tout de suite (les tests connaissent ainsi un mot de passe personnel), puis nouvelle connexion. */
     protected Session creer(RestClient par, String nom, String profil, UUID operateur, String numero) {
         Session temporaire = creerTemporaire(par, nom, profil, operateur, numero);
         var r = temporaire.client().post().uri("/auth/mot-de-passe").contentType(MediaType.APPLICATION_JSON)
@@ -202,7 +202,7 @@ public abstract class AbstractIntegrationTest {
         return ouvrir(temporaire.id(), temporaire.matricule(), MOT_DE_PASSE_PERSONNEL);
     }
 
-    /** Un compte tel que l'API le crée : mot de passe temporaire, donc verrouillé jusqu'à son changement. */
+    /** Un compte tel que l'API le crée : mot de passe par défaut (« sysde »), à changer sans obligation. */
     @SuppressWarnings("unchecked")
     protected Session creerTemporaire(RestClient par, String nom, String profil, UUID operateur, String numero) {
         var r = par.post().uri("/comptes").contentType(MediaType.APPLICATION_JSON).body(corps(nom, profil, operateur, numero))
