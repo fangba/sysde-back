@@ -105,7 +105,7 @@ class PlanningIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void leTitulaireChoisitLesInvitesDeChaqueActivite() {
-        Secteur s = secteur("PL9", "14");
+        Secteur s = secteur("PL9", "04");
         String a = participant(s.moC(), "ADJOUA");
         String b = participant(s.moC(), "BROU");
 
@@ -144,7 +144,7 @@ class PlanningIntegrationTest extends AbstractIntegrationTest {
         var inconnu = ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null);
         inconnu.put("inviteeIds", List.of(UUID.randomUUID().toString()));
         assertThat(statut(put(s.moC(), "/plannings/mon-planning/lignes", List.of(inconnu)))).isEqualTo(HttpStatus.BAD_REQUEST);
-        Secteur autre = secteur("PL8", "15");
+        Secteur autre = secteur("PL7", "03");
         String etranger = participant(autre.moC(), "ETRANGER");
         var interdit = ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null);
         interdit.put("inviteeIds", List.of(etranger));
