@@ -9,15 +9,16 @@
 --   * les affectations : CS (secteur), CF et FS (lot), MO (section Nord), CO (Nord et Sud), ES et SE (secteur) ;
 --   * 8 saigneurs (recherche de participants) et un groupe de vulgarisation « Espoir » de 6 membres,
 --     animé par le moniteur ;
---   * le planning VALIDÉ de l'année en cours du moniteur (SAPH-MO-00001) et du contrôleur de saignée
---     (SAPH-CF-00001), avec des dates autour d'aujourd'hui : en retard, du jour, à venir.
+--   * le planning VALIDÉ de l'année en cours du moniteur (SAPH-MO-00001), du contrôleur de saignée
+--     (SAPH-CF-00001) et du chef secteur (SAPH-CS-00001 : visites de plantation, conférences
+--     thématiques, voyage d'étude), avec des dates autour d'aujourd'hui : en retard, du jour, à venir.
 --
 -- Prérequis : docker/dev-admin.sql puis docker/dev-comptes-saph.sql (comptes FIRCA-AD-00001 et SAPH-*-00001).
 -- Usage (depuis sysde-back) :
 --   docker exec -i docker-db-1 psql -U sysde -d sysde -v ON_ERROR_STOP=1 < docker/dev-planning-mobile.sql
 --
 -- Relançable : ce qui existe déjà est conservé (un planning déjà présent n'est pas réécrit).
--- Connexion sur le mobile : SAPH-MO-00001 ou SAPH-CF-00001, mot de passe Firca-Dev-2026.
+-- Connexion sur le mobile : SAPH-MO-00001, SAPH-CF-00001 ou SAPH-CS-00001, mot de passe Firca-Dev-2026.
 --
 -- Les références de plantation (4417, 4420...) sont de simples textes : le back ne les vérifie pas par défaut
 -- (sysde.plantations.verification-planning désactivé). Elles ne correspondent pas à celles du simulateur.
@@ -35,6 +36,7 @@ DECLARE
     v_admin     uuid;
     v_cs        uuid;
     v_cf        uuid;
+    v_cd        uuid;
     v_mo        uuid;
     v_saph      uuid;
     v_firca     uuid;
@@ -56,12 +58,15 @@ DECLARE
     a_groupe    uuid;
     a_initiale  uuid;
     a_suivi     uuid;
+    a_conf      uuid;
+    a_voyage    uuid;
 BEGIN
     SELECT id INTO v_admin FROM iam.compte WHERE matricule = 'FIRCA-AD-00001' AND statut = 'ACTIF';
     SELECT id INTO v_cs    FROM iam.compte WHERE matricule = 'SAPH-CS-00001';
     SELECT id INTO v_cf    FROM iam.compte WHERE matricule = 'SAPH-CF-00001';
+    SELECT id INTO v_cd    FROM iam.compte WHERE matricule = 'SAPH-CD-00001';
     SELECT id INTO v_mo    FROM iam.compte WHERE matricule = 'SAPH-MO-00001';
-    IF v_admin IS NULL OR v_cs IS NULL OR v_cf IS NULL OR v_mo IS NULL THEN
+    IF v_admin IS NULL OR v_cs IS NULL OR v_cf IS NULL OR v_cd IS NULL OR v_mo IS NULL THEN
         RAISE EXCEPTION 'Comptes introuvables : exécutez d''abord docker/dev-admin.sql et docker/dev-comptes-saph.sql.';
     END IF;
     SELECT id INTO v_saph  FROM referentiel.operateur WHERE acronyme = 'SAPH'  AND supprime_le IS NULL;
@@ -171,6 +176,8 @@ BEGIN
     SELECT id INTO a_groupe   FROM planning.activite WHERE code = 'GROUPE_VULGARISATION'       AND supprime_le IS NULL;
     SELECT id INTO a_initiale FROM planning.activite WHERE code = 'FORMATION_INITIALE'         AND supprime_le IS NULL;
     SELECT id INTO a_suivi    FROM planning.activite WHERE code = 'SUIVI_POST_PERFECTIONNEMENT' AND supprime_le IS NULL;
+    SELECT id INTO a_conf     FROM planning.activite WHERE code = 'CONFERENCE_THEMATIQUE'       AND supprime_le IS NULL;
+    SELECT id INTO a_voyage   FROM planning.activite WHERE code = 'VOYAGE_ETUDE'                AND supprime_le IS NULL;
 
     -- Moniteur
     IF EXISTS (SELECT 1 FROM planning.plan_annuel WHERE compte_id = v_mo AND annee = v_annee AND supprime_le IS NULL) THEN
@@ -210,6 +217,30 @@ BEGIN
           ) AS x(activite, debut, fin);
         PERFORM set_config('app.compte_id', v_cs::text, true);
         UPDATE planning.plan_annuel SET statut = 'VALIDE', soumis_le = now(), valide_le = now(), valide_par = v_cs WHERE id = v_plan;
+    END IF;
+    -- Chef secteur : visites de plantation, conférences thématiques, voyage d'étude (les quotas annuels
+    -- du référentiel : 3 visites, 4 conférences, 4 voyages). Il saisit, le chef de département valide.
+    SELECT id INTO v_plan FROM planning.plan_annuel WHERE compte_id = v_cs AND annee = v_annee AND supprime_le IS NULL;
+    IF v_plan IS NOT NULL AND EXISTS (SELECT 1 FROM planning.ligne_planning WHERE plan_id = v_plan AND supprime_le IS NULL) THEN
+        RAISE NOTICE 'Planning % du chef secteur déjà présent : conservé.', v_annee;
+    ELSE
+        -- Un planning vide en brouillon (créé à l'ouverture du compte) est réutilisé.
+        PERFORM set_config('app.compte_id', v_cs::text, true);
+        IF v_plan IS NULL THEN
+            INSERT INTO planning.plan_annuel (compte_id, annee) VALUES (v_cs, v_annee) RETURNING id INTO v_plan;
+        END IF;
+        INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_ref)
+        SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.plantation
+          FROM (VALUES
+            (a_visite,  -4, '4398'),   -- en retard
+            (a_visite,   0, '4420'),   -- aujourd'hui
+            (a_visite,   7, '4417'),   -- à venir
+            (a_conf,    -3, NULL),     -- en retard
+            (a_conf,     2, NULL),
+            (a_voyage,   5, NULL)
+          ) AS x(activite, decalage, plantation);
+        PERFORM set_config('app.compte_id', v_cd::text, true);
+        UPDATE planning.plan_annuel SET statut = 'VALIDE', soumis_le = now(), valide_le = now(), valide_par = v_cd WHERE id = v_plan;
     END IF;
 END $$;
 
