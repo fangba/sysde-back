@@ -9,6 +9,8 @@
 --   * les affectations : CS (secteur), CF et FS (lot), MO (section Nord), CO (Nord et Sud), ES et SE (secteur) ;
 --   * 8 saigneurs (recherche de participants) et un groupe de vulgarisation « Espoir » de 6 membres,
 --     animé par le moniteur ;
+--   * des invités choisis à la planification sur quelques lignes (conférences et visite du chef secteur,
+--     visite du jour du moniteur) ;
 --   * le planning VALIDÉ de l'année en cours du moniteur (SAPH-MO-00001), du contrôleur de saignée
 --     (SAPH-CF-00001) et du chef secteur (SAPH-CS-00001 : visites de plantation, conférences
 --     thématiques, voyage d'étude), avec des dates autour d'aujourd'hui : en retard, du jour, à venir.
@@ -242,6 +244,20 @@ BEGIN
         PERFORM set_config('app.compte_id', v_cd::text, true);
         UPDATE planning.plan_annuel SET statut = 'VALIDE', soumis_le = now(), valide_le = now(), valide_par = v_cd WHERE id = v_plan;
     END IF;
+    -- 6. Invités choisis à la planification (toute activité peut en avoir) : conférences et visite du chef
+    -- secteur, visite du jour du moniteur. Idempotent.
+    PERFORM set_config('app.compte_id', v_cs::text, true);
+    INSERT INTO planning.ligne_invite (ligne_id, participant_id)
+    SELECT l.id, p.id
+      FROM planning.ligne_planning l
+      JOIN planning.plan_annuel pa ON pa.id = l.plan_id
+      JOIN planning.activite a ON a.id = l.activite_id
+      JOIN planning.participant p ON p.operateur_id = v_saph AND p.supprime_le IS NULL
+     WHERE l.supprime_le IS NULL AND pa.annee = v_annee
+       AND ((pa.compte_id = v_cs AND a.code IN ('CONFERENCE_THEMATIQUE', 'VOYAGE_ETUDE') AND p.nom IN ('KOUAME', 'TRAORE', 'EHUI', 'TANOH'))
+         OR (pa.compte_id = v_cs AND a.code = 'VISITE_PLANTATION' AND l.plantation_ref = '4420' AND p.nom IN ('KOUAME', 'ZADI'))
+         OR (pa.compte_id = v_mo AND a.code = 'VISITE_PLANTATION' AND l.plantation_ref = '4417' AND p.nom IN ('BROU', 'KONAN')))
+    ON CONFLICT DO NOTHING;
 END $$;
 
 SELECT c.matricule, c.profil, p.statut AS planning, count(l.id) AS lignes

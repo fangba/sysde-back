@@ -20,12 +20,31 @@ public final class PlanningDtos {
     public record PersonRef(UUID id, String matricule, String profile, String lastName, String firstName) {
     }
 
-    /** Une activité prévue : période, activité, lot ou section (identifiants), plantation visitée ou groupe animé. */
-    public record PlanLine(UUID id, LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, Integer lotNumber,
-                           UUID sectionId, String sectionName, String plantationRef, UUID groupId) {
+    /** Un invité d'une activité planifiée : un participant de l'opérateur, choisi à la planification. */
+    public record Invitee(UUID id, String lastName, String firstName, String phone, String village) {
     }
 
-    /** Ligne à enregistrer. {@code endDate} absent : une activité d'un jour. */
+    /**
+     * Une activité prévue : période, activité, lot ou section (identifiants), plantation visitée ou groupe animé,
+     * et les invités choisis à la planification ({@code invitees}, jamais nul).
+     */
+    public record PlanLine(UUID id, LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, Integer lotNumber,
+                           UUID sectionId, String sectionName, String plantationRef, UUID groupId, List<Invitee> invitees) {
+
+        public PlanLine {
+            invitees = invitees == null ? List.of() : invitees;
+        }
+
+        public PlanLine(UUID id, LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, Integer lotNumber,
+                        UUID sectionId, String sectionName, String plantationRef, UUID groupId) {
+            this(id, date, endDate, activityId, lotId, lotNumber, sectionId, sectionName, plantationRef, groupId, List.of());
+        }
+    }
+
+    /**
+     * Ligne à enregistrer. {@code endDate} absent : une activité d'un jour. {@code inviteeIds} : les participants
+     * invités (toute activité : visite, formation, rencontre).
+     */
     public record PlanLineInput(
             @NotNull LocalDate date,
             LocalDate endDate,
@@ -33,7 +52,13 @@ public final class PlanningDtos {
             UUID lotId,
             UUID sectionId,
             @Size(max = 50) String plantationRef,
-            UUID groupId) {
+            UUID groupId,
+            @Size(max = 300) List<UUID> inviteeIds) {
+
+        public PlanLineInput(LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, UUID sectionId,
+                             String plantationRef, UUID groupId) {
+            this(date, endDate, activityId, lotId, sectionId, plantationRef, groupId, null);
+        }
     }
 
     /** Dernier rejet, conservé jusqu'à la nouvelle soumission. */

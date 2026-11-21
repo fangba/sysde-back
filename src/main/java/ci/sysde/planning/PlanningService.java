@@ -15,6 +15,7 @@ import ci.sysde.common.BusinessException;
 import ci.sysde.notification.NotificationService;
 import ci.sysde.planning.PlanningDtos.AnnualPlan;
 import ci.sysde.planning.PlanningDtos.Frequency;
+import ci.sysde.planning.PlanningDtos.Invitee;
 import ci.sysde.planning.PlanningDtos.FrequencyCheck;
 import ci.sysde.planning.PlanningDtos.PersonRef;
 import ci.sysde.planning.PlanningDtos.PlanActivity;
@@ -407,14 +408,19 @@ public class PlanningService {
             if (verrouillees.contains(l.activityId())) {
                 continue;
             }
-            jdbc.sql("""
+            UUID ligneId = jdbc.sql("""
                             insert into planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref, groupe_id)
                             values (:p, :a, :d, :f, :lot, :section, :plantation, :groupe)
+                            returning id
                             """)
                     .param("p", plan.id()).param("a", l.activityId()).param("d", l.date()).param("f", l.endDate() == null ? l.date() : l.endDate())
                     .param("lot", l.lotId()).param("section", l.sectionId())
                     .param("plantation", l.plantationRef() == null || l.plantationRef().isBlank() ? null : l.plantationRef().strip())
-                    .param("groupe", l.groupId()).update();
+                    .param("groupe", l.groupId()).query(UUID.class).single();
+            for (UUID invite : invitesDistincts(l)) {
+                jdbc.sql("insert into planning.ligne_invite (ligne_id, participant_id, cree_par) values (:l, :p, util.acteur())")
+                        .param("l", ligneId).param("p", invite).update();
+            }
         }
         jdbc.sql("update planning.plan_annuel set saisi_par = :s, saisi_le = now() where id = :id").param("s", saisiPar).param("id", plan.id()).update();
         return construire(recharger(plan.id()));
@@ -451,6 +457,11 @@ public class PlanningService {
     // ------------------------------------------------------------------ contrôles
 
     /** Contrôles d'une saisie, avec le numéro de ligne (à partir de 1) ; la base revérifie année, profil, visite d'un jour. */
+    /** Invités d'une ligne sans doublon, dans l'ordre reçu. */
+    private static List<UUID> invitesDistincts(PlanLineInput l) {
+        return l.inviteeIds() == null ? List.of() : l.inviteeIds().stream().filter(java.util.Objects::nonNull).distinct().toList();
+    }
+
     private void verifierLignes(UUID compte, int annee, List<PlanLineInput> lignes) {
         if (lignes.isEmpty()) {
             return;
@@ -532,6 +543,16 @@ public class PlanningService {
             }
             if (l.groupId() != null && !java.util.Objects.equals(l.lotId(), lotDeGroupe.get(l.groupId()))) {
                 throw invalide(ou + "ce groupe n'appartient pas à ce lot.");
+            }
+        }
+        // Invités : des participants de l'opérateur du titulaire, non supprimés.
+        Set<UUID> invites = new HashSet<>();
+        lignes.forEach(l -> invites.addAll(invitesDistincts(l)));
+        if (!invites.isEmpty()) {
+            Set<UUID> valides = new HashSet<>(jdbc.sql("select id from planning.participant where id in (:ids) and operateur_id = :op and supprime_le is null")
+                    .param("ids", invites).param("op", operateur).query(UUID.class).list());
+            if (!valides.containsAll(invites)) {
+                throw invalide("Un invité n'existe pas ou n'appartient pas à l'opérateur du titulaire.");
             }
         }
         // Plantations visitées : elles doivent exister dans la base externe et se trouver dans le lot de la ligne.
@@ -636,6 +657,21 @@ public class PlanningService {
         jdbc.sql("select c.id, c.matricule, c.profil, u.nom, u.prenoms from iam.compte c join iam.utilisateur u on u.id = c.utilisateur_id where c.id in (:ids)")
                 .param("ids", plans.stream().map(PlanRow::compteId).toList())
                 .query(PlanningService::personne).list().forEach(p -> personnes.put(p.id(), p));
+        Map<UUID, List<Invitee>> invites = new HashMap<>();
+        jdbc.sql("""
+                        select li.ligne_id, p.id, p.nom, p.prenoms, p.telephone, p.village
+                          from planning.ligne_invite li
+                          join planning.ligne_planning l on l.id = li.ligne_id and l.supprime_le is null
+                          join planning.participant p on p.id = li.participant_id and p.supprime_le is null
+                         where l.plan_id in (:ids)
+                         order by p.nom, p.prenoms, p.id
+                        """)
+                .param("ids", ids)
+                .query((rs, n) -> {
+                    invites.computeIfAbsent(rs.getObject("ligne_id", UUID.class), k -> new ArrayList<>()).add(new Invitee(
+                            rs.getObject("id", UUID.class), rs.getString("nom"), rs.getString("prenoms"), rs.getString("telephone"), rs.getString("village")));
+                    return null;
+                }).list();
         Map<UUID, List<PlanLine>> lignes = new HashMap<>();
         jdbc.sql("""
                         select l.plan_id, l.id, l.date_debut, l.date_fin, l.activite_id, l.lot_id, lot.numero, l.section_id, s.nom as section_nom,
@@ -652,7 +688,7 @@ public class PlanningService {
                             rs.getObject("id", UUID.class), rs.getObject("date_debut", LocalDate.class), rs.getObject("date_fin", LocalDate.class),
                             rs.getObject("activite_id", UUID.class), rs.getObject("lot_id", UUID.class), rs.getObject("numero", Integer.class),
                             rs.getObject("section_id", UUID.class), rs.getString("section_nom"), rs.getString("plantation_ref"),
-                            rs.getObject("groupe_id", UUID.class)));
+                            rs.getObject("groupe_id", UUID.class), invites.getOrDefault(rs.getObject("id", UUID.class), List.of())));
                     return null;
                 }).list();
         Map<UUID, List<Submission>> soumissions = new HashMap<>();

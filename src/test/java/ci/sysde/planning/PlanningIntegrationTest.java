@@ -91,6 +91,67 @@ class PlanningIntegrationTest extends AbstractIntegrationTest {
         assertThat(s.moC().get().uri("/plannings/mon-planning?annee=1900").retrieve().toBodilessEntity().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
+    // ------------------------------------------------------------------ invités
+
+    private String participant(RestClient c, String nom) {
+        return (String) c.post().uri("/participants").contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("lastName", nom, "firstName", "Invité", "phone", "07-00-00-00")).retrieve().toEntity(OBJET).getBody().get("id");
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> invites(Map<String, Object> ligne) {
+        return (List<Map<String, Object>>) ligne.get("invitees");
+    }
+
+    @Test
+    void leTitulaireChoisitLesInvitesDeChaqueActivite() {
+        Secteur s = secteur("PL9", "14");
+        String a = participant(s.moC(), "ADJOUA");
+        String b = participant(s.moC(), "BROU");
+
+        // invités sur une visite (avec plantation) et sur une formation : toute activité peut en avoir
+        var visite = ligne("VISITE_PLANTATION", 4, 8, s, true, "PLANT-001");
+        visite.put("inviteeIds", List.of(b, a, b)); // doublon ignoré
+        var insitu = ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null);
+        insitu.put("inviteeIds", List.of(a));
+        var sans = ligne("VISITE_PLANTATION", 5, 6, s, true, "PLANT-002");
+        var enregistre = put(s.moC(), "/plannings/mon-planning/lignes", List.of(visite, insitu, sans));
+        assertThat(statut(enregistre)).isEqualTo(HttpStatus.OK);
+
+        var lignes = liste(enregistre.getBody(), "lines");
+        var vVisite = lignes.stream().filter(l -> "PLANT-001".equals(l.get("plantationRef"))).findFirst().orElseThrow();
+        var vInsitu = lignes.stream().filter(l -> l.get("plantationRef") == null).findFirst().orElseThrow();
+        var vSans = lignes.stream().filter(l -> "PLANT-002".equals(l.get("plantationRef"))).findFirst().orElseThrow();
+        assertThat(invites(vVisite)).extracting(i -> i.get("lastName")).containsExactly("ADJOUA", "BROU"); // triés, sans doublon
+        assertThat(invites(vVisite).get(0)).containsKeys("id", "firstName", "phone");
+        assertThat(invites(vInsitu)).extracting(i -> i.get("id")).containsExactly(a);
+        assertThat(invites(vSans)).isEmpty();
+
+        // relus à l'identique, et servis dans le paquet de départ du mobile
+        var relu = s.moC().get().uri("/plannings/mon-planning?annee=" + ANNEE).retrieve().toEntity(OBJET).getBody();
+        assertThat(liste(relu, "lines").stream().mapToInt(l -> invites(l).size()).sum()).isEqualTo(3);
+
+        // un nouvel enregistrement remplace les invités ; sans invités, la ligne n'en a plus
+        var seul = ligne("VISITE_PLANTATION", 4, 8, s, true, "PLANT-001");
+        seul.put("inviteeIds", List.of(b));
+        var remplace = put(s.moC(), "/plannings/mon-planning/lignes", List.of(seul, ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null)));
+        var lignes2 = liste(remplace.getBody(), "lines");
+        assertThat(lignes2.stream().filter(l -> "PLANT-001".equals(l.get("plantationRef"))).findFirst().orElseThrow()).satisfies(l ->
+                assertThat(invites(l)).extracting(i -> i.get("id")).containsExactly(b));
+        assertThat(lignes2.stream().filter(l -> l.get("plantationRef") == null).findFirst().orElseThrow()).satisfies(l -> assertThat(invites(l)).isEmpty());
+
+        // un invité inconnu, ou d'un autre opérateur, est refusé et le planning reste intact
+        var inconnu = ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null);
+        inconnu.put("inviteeIds", List.of(UUID.randomUUID().toString()));
+        assertThat(statut(put(s.moC(), "/plannings/mon-planning/lignes", List.of(inconnu)))).isEqualTo(HttpStatus.BAD_REQUEST);
+        Secteur autre = secteur("PL8", "15");
+        String etranger = participant(autre.moC(), "ETRANGER");
+        var interdit = ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null);
+        interdit.put("inviteeIds", List.of(etranger));
+        assertThat(statut(put(s.moC(), "/plannings/mon-planning/lignes", List.of(interdit)))).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(liste(s.moC().get().uri("/plannings/mon-planning?annee=" + ANNEE).retrieve().toEntity(OBJET).getBody(), "lines")).hasSize(2);
+    }
+
     // ------------------------------------------------------------------ soumission et décisions
 
     @Test
