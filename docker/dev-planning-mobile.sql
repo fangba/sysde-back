@@ -12,7 +12,9 @@
 --   * des invités choisis à la planification sur quelques lignes (conférences et visite du chef secteur,
 --     visite du jour du moniteur) ;
 --   * le planning VALIDÉ de l'année en cours du moniteur (SAPH-MO-00001), du contrôleur de saignée
---     (SAPH-CF-00001) et du chef secteur (SAPH-CS-00001 : visites de plantation, conférences
+--     (SAPH-CF-00001), du contrôleur ordinaire (SAPH-CO-00001 : visites de plantation et de conformité),
+--     de l'équipe spéciale (SAPH-ES-00001 : visites d'intervention), du formateur (SAPH-FS-00001 : formation
+--     initiale) et du chef secteur (SAPH-CS-00001 : visites de plantation, conférences
 --     thématiques, voyage d'étude), avec des dates autour d'aujourd'hui : en retard, du jour, à venir.
 --
 -- Prérequis : docker/dev-admin.sql puis docker/dev-comptes-saph.sql (comptes FIRCA-AD-00001 et SAPH-*-00001).
@@ -20,7 +22,7 @@
 --   docker exec -i docker-db-1 psql -U sysde -d sysde -v ON_ERROR_STOP=1 < docker/dev-planning-mobile.sql
 --
 -- Relançable : ce qui existe déjà est conservé (un planning déjà présent n'est pas réécrit).
--- Connexion sur le mobile : SAPH-MO-00001, SAPH-CF-00001 ou SAPH-CS-00001, mot de passe Firca-Dev-2026.
+-- Connexion sur le mobile : SAPH-MO/CF/CS/CO/ES/FS-00001, mot de passe Firca-Dev-2026.
 --
 -- Les références de plantation (4417, 4420...) sont de simples textes : le back ne les vérifie pas par défaut
 -- (sysde.plantations.verification-planning désactivé). Elles ne correspondent pas à celles du simulateur.
@@ -62,6 +64,8 @@ DECLARE
     a_suivi     uuid;
     a_conf      uuid;
     a_voyage    uuid;
+    a_conformite uuid;
+    a_interv    uuid;
 BEGIN
     SELECT id INTO v_admin FROM iam.compte WHERE matricule = 'FIRCA-AD-00001' AND statut = 'ACTIF';
     SELECT id INTO v_cs    FROM iam.compte WHERE matricule = 'SAPH-CS-00001';
@@ -180,6 +184,8 @@ BEGIN
     SELECT id INTO a_suivi    FROM planning.activite WHERE code = 'SUIVI_POST_PERFECTIONNEMENT' AND supprime_le IS NULL;
     SELECT id INTO a_conf     FROM planning.activite WHERE code = 'CONFERENCE_THEMATIQUE'       AND supprime_le IS NULL;
     SELECT id INTO a_voyage   FROM planning.activite WHERE code = 'VOYAGE_ETUDE'                AND supprime_le IS NULL;
+    SELECT id INTO a_conformite FROM planning.activite WHERE code = 'VISITE_CONFORMITE'          AND supprime_le IS NULL;
+    SELECT id INTO a_interv   FROM planning.activite WHERE code = 'VISITE_INTERVENTION'         AND supprime_le IS NULL;
 
     -- Moniteur
     IF EXISTS (SELECT 1 FROM planning.plan_annuel WHERE compte_id = v_mo AND annee = v_annee AND supprime_le IS NULL) THEN
@@ -244,6 +250,49 @@ BEGIN
         PERFORM set_config('app.compte_id', v_cd::text, true);
         UPDATE planning.plan_annuel SET statut = 'VALIDE', soumis_le = now(), valide_le = now(), valide_par = v_cd WHERE id = v_plan;
     END IF;
+    -- Contrôleur ordinaire, équipe spéciale, formateur de saignée : un planning chacun (le chef secteur valide).
+    FOR r IN SELECT * FROM (VALUES
+        ('SAPH-CO-00001', 'du contrôleur ordinaire'),
+        ('SAPH-ES-00001', 'de l''équipe spéciale'),
+        ('SAPH-FS-00001', 'du formateur de saignée')
+    ) AS t(matricule, libelle) LOOP
+        SELECT id INTO v_part FROM iam.compte WHERE matricule = r.matricule;
+        SELECT id INTO v_plan FROM planning.plan_annuel WHERE compte_id = v_part AND annee = v_annee AND supprime_le IS NULL;
+        IF v_plan IS NOT NULL AND EXISTS (SELECT 1 FROM planning.ligne_planning WHERE plan_id = v_plan AND supprime_le IS NULL) THEN
+            RAISE NOTICE 'Planning % % déjà présent : conservé.', v_annee, r.libelle;
+            CONTINUE;
+        END IF;
+        PERFORM set_config('app.compte_id', v_part::text, true);
+        IF v_plan IS NULL THEN
+            INSERT INTO planning.plan_annuel (compte_id, annee) VALUES (v_part, v_annee) RETURNING id INTO v_plan;
+        END IF;
+        IF r.matricule = 'SAPH-CO-00001' THEN
+            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref)
+            SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.section, x.plantation
+              FROM (VALUES
+                (a_visite,     -3, v_nord, '4398'),   -- en retard
+                (a_visite,      0, v_nord, '4420'),   -- aujourd'hui
+                (a_conformite, -2, v_sud,  '4501'),   -- en retard
+                (a_conformite,  0, v_sud,  '4502'),   -- aujourd'hui
+                (a_conformite,  6, v_nord, '4417')    -- à venir
+              ) AS x(activite, decalage, section, plantation);
+        ELSIF r.matricule = 'SAPH-ES-00001' THEN
+            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_ref)
+            SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.plantation
+              FROM (VALUES
+                (a_interv, -3, '4398'),   -- en retard
+                (a_interv,  0, '4420'),   -- aujourd'hui
+                (a_interv,  5, '4417')    -- à venir
+              ) AS x(activite, decalage, plantation);
+        ELSE
+            v_fin_forma := LEAST(pg_temp.jour(10), make_date(v_annee, 12, 31) - 19);   -- 20 jours dans l'année
+            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id)
+            VALUES (v_plan, a_initiale, v_fin_forma, v_fin_forma + 19, v_lot);
+        END IF;
+        PERFORM set_config('app.compte_id', v_cs::text, true);
+        UPDATE planning.plan_annuel SET statut = 'VALIDE', soumis_le = now(), valide_le = now(), valide_par = v_cs WHERE id = v_plan;
+    END LOOP;
+
     -- 6. Invités choisis à la planification (toute activité peut en avoir) : conférences et visite du chef
     -- secteur, visite du jour du moniteur. Idempotent.
     PERFORM set_config('app.compte_id', v_cs::text, true);
