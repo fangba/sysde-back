@@ -66,6 +66,7 @@ DECLARE
     a_voyage    uuid;
     a_conformite uuid;
     a_interv    uuid;
+    a_recyclage uuid;
 BEGIN
     SELECT id INTO v_admin FROM iam.compte WHERE matricule = 'FIRCA-AD-00001' AND statut = 'ACTIF';
     SELECT id INTO v_cs    FROM iam.compte WHERE matricule = 'SAPH-CS-00001';
@@ -186,6 +187,7 @@ BEGIN
     SELECT id INTO a_voyage   FROM planning.activite WHERE code = 'VOYAGE_ETUDE'                AND supprime_le IS NULL;
     SELECT id INTO a_conformite FROM planning.activite WHERE code = 'VISITE_CONFORMITE'          AND supprime_le IS NULL;
     SELECT id INTO a_interv   FROM planning.activite WHERE code = 'VISITE_INTERVENTION'         AND supprime_le IS NULL;
+    SELECT id INTO a_recyclage FROM planning.activite WHERE code = 'RECYCLAGE_SAIGNEURS'         AND supprime_le IS NULL;
 
     -- Moniteur
     IF EXISTS (SELECT 1 FROM planning.plan_annuel WHERE compte_id = v_mo AND annee = v_annee AND supprime_le IS NULL) THEN
@@ -292,6 +294,15 @@ BEGIN
         PERFORM set_config('app.compte_id', v_cs::text, true);
         UPDATE planning.plan_annuel SET statut = 'VALIDE', soumis_le = now(), valide_le = now(), valide_par = v_cs WHERE id = v_plan;
     END LOOP;
+
+    -- Recyclage des saigneurs (3 jours) du contrôleur de saignée : ajouté même si son planning existe déjà
+    -- (planning validé : insertion directe, sans passer par le remplacement des lignes). Idempotent.
+    SELECT id INTO v_plan FROM planning.plan_annuel WHERE compte_id = v_cf AND annee = v_annee AND supprime_le IS NULL;
+    IF v_plan IS NOT NULL AND NOT EXISTS (SELECT 1 FROM planning.ligne_planning WHERE plan_id = v_plan AND activite_id = a_recyclage AND supprime_le IS NULL) THEN
+        PERFORM set_config('app.compte_id', v_cf::text, true);
+        INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id)
+        VALUES (v_plan, a_recyclage, pg_temp.jour(0), LEAST(pg_temp.jour(0) + 2, make_date(v_annee, 12, 31)), v_lot);
+    END IF;
 
     -- 6. Invités choisis à la planification (toute activité peut en avoir) : conférences et visite du chef
     -- secteur, visite du jour du moniteur. Idempotent.
