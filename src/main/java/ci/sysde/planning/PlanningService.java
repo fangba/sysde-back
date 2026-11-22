@@ -219,6 +219,13 @@ public class PlanningService {
         return soumettre(acteur.compteId(), annee, false);
     }
 
+    /** Rouvre mon planning validé pour le modifier (voir {@link #rouvrir}). */
+    @Transactional
+    AnnualPlan rouvrirMonPlanning(Acteur acteur, int annee) {
+        exigerProfilPlanning(acteur);
+        return rouvrir(acteur.compteId(), annee);
+    }
+
     /** Soumet une seule activité au chef secteur ; ses dates sont verrouillées jusqu'à la décision. Titulaire seulement, jamais le CS. */
     @Transactional
     AnnualPlan soumettreActivite(Acteur acteur, int annee, UUID activiteId) {
@@ -310,6 +317,12 @@ public class PlanningService {
         return soumettre(cible, annee, true);
     }
 
+    @Transactional
+    AnnualPlan rouvrirDuCollaborateur(Acteur secretaire, UUID cible, int annee) {
+        exigerSecretaireDe(secretaire, cible);
+        return rouvrir(cible, annee);
+    }
+
     // ------------------------------------------------------------------ décisions du chef secteur
 
     @Transactional
@@ -397,17 +410,51 @@ public class PlanningService {
             throw conflit("Les dates d'une activité soumise ou validée ne peuvent pas être modifiées.");
         }
 
-        if (verrouillees.isEmpty()) {
-            jdbc.sql("update planning.ligne_planning set supprime_le = now(), supprime_par = util.acteur() where plan_id = :p and supprime_le is null")
-                    .param("p", plan.id()).update();
-        } else {
-            jdbc.sql("update planning.ligne_planning set supprime_le = now(), supprime_par = util.acteur() where plan_id = :p and supprime_le is null and activite_id not in (:v)")
-                    .param("p", plan.id()).param("v", verrouillees).update();
+        // Les lignes inchangées gardent leur identifiant (les réalisations et le mobile s'y rattachent) ; seules les lignes
+        // retirées ou modifiées sont supprimées, et une date déjà réalisée ne peut être ni supprimée ni modifiée.
+        List<Existante> existantes = jdbc.sql("""
+                        select l.id, l.activite_id, l.date_debut, l.date_fin, l.lot_id, l.section_id, l.plantation_ref, l.groupe_id,
+                               exists (select 1 from planning.realisation r where r.ligne_id = l.id) as realisee
+                          from planning.ligne_planning l where l.plan_id = :p and l.supprime_le is null
+                         order by l.date_debut, l.id
+                        """)
+                .param("p", plan.id())
+                .query((rs, n) -> new Existante(rs.getObject("id", UUID.class), rs.getObject("activite_id", UUID.class),
+                        rs.getObject("date_debut", LocalDate.class),
+                        cle(rs.getObject("activite_id", UUID.class), rs.getObject("date_debut", LocalDate.class), rs.getObject("date_fin", LocalDate.class),
+                                rs.getObject("lot_id", UUID.class), rs.getObject("section_id", UUID.class), rs.getString("plantation_ref"), rs.getObject("groupe_id", UUID.class)),
+                        rs.getBoolean("realisee"))).list();
+        Map<String, java.util.ArrayDeque<Existante>> libres = new HashMap<>();
+        for (Existante e : existantes) {
+            if (!verrouillees.contains(e.activiteId())) {
+                libres.computeIfAbsent(e.cle(), k -> new java.util.ArrayDeque<>()).add(e);
+            }
         }
+        Map<UUID, PlanLineInput> conservees = new HashMap<>();
+        List<PlanLineInput> aInserer = new ArrayList<>();
         for (PlanLineInput l : lignes) {
             if (verrouillees.contains(l.activityId())) {
                 continue;
             }
+            var file = libres.get(cle(l.activityId(), l.date(), l.endDate() == null ? l.date() : l.endDate(), l.lotId(), l.sectionId(), l.plantationRef(), l.groupId()));
+            Existante trouvee = file == null ? null : file.poll();
+            if (trouvee != null) {
+                conservees.put(trouvee.id(), l);
+            } else {
+                aInserer.add(l);
+            }
+        }
+        for (var file : libres.values()) {
+            for (Existante retiree : file) {
+                if (retiree.realisee()) {
+                    throw conflit("La date du " + retiree.debut() + " a déjà été réalisée : elle ne peut être ni supprimée ni modifiée.");
+                }
+                jdbc.sql("update planning.ligne_planning set supprime_le = now(), supprime_par = util.acteur() where id = :id")
+                        .param("id", retiree.id()).update();
+            }
+        }
+        conservees.forEach(this::synchroniserInvites);
+        for (PlanLineInput l : aInserer) {
             UUID ligneId = jdbc.sql("""
                             insert into planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref, groupe_id)
                             values (:p, :a, :d, :f, :lot, :section, :plantation, :groupe)
@@ -417,12 +464,50 @@ public class PlanningService {
                     .param("lot", l.lotId()).param("section", l.sectionId())
                     .param("plantation", l.plantationRef() == null || l.plantationRef().isBlank() ? null : l.plantationRef().strip())
                     .param("groupe", l.groupId()).query(UUID.class).single();
-            for (UUID invite : invitesDistincts(l)) {
+            synchroniserInvites(ligneId, l);
+        }
+        jdbc.sql("update planning.plan_annuel set saisi_par = :s, saisi_le = now() where id = :id").param("s", saisiPar).param("id", plan.id()).update();
+        return construire(recharger(plan.id()));
+    }
+
+    /** Ligne déjà enregistrée d'un plan : identifiant, clé de comparaison et existence d'une réalisation. */
+    private record Existante(UUID id, UUID activiteId, LocalDate debut, String cle, boolean realisee) {
+    }
+
+    /** Aligne les invités d'une ligne sur ceux reçus : seuls les écarts sont écrits. */
+    private void synchroniserInvites(UUID ligneId, PlanLineInput l) {
+        Set<UUID> voulus = new java.util.LinkedHashSet<>(invitesDistincts(l));
+        Set<UUID> actuels = new HashSet<>(jdbc.sql("select participant_id from planning.ligne_invite where ligne_id = :l")
+                .param("l", ligneId).query(UUID.class).list());
+        for (UUID invite : actuels) {
+            if (!voulus.contains(invite)) {
+                jdbc.sql("delete from planning.ligne_invite where ligne_id = :l and participant_id = :p")
+                        .param("l", ligneId).param("p", invite).update();
+            }
+        }
+        for (UUID invite : voulus) {
+            if (!actuels.contains(invite)) {
                 jdbc.sql("insert into planning.ligne_invite (ligne_id, participant_id, cree_par) values (:l, :p, util.acteur())")
                         .param("l", ligneId).param("p", invite).update();
             }
         }
-        jdbc.sql("update planning.plan_annuel set saisi_par = :s, saisi_le = now() where id = :id").param("s", saisiPar).param("id", plan.id()).update();
+    }
+
+    /**
+     * Rouvre un planning validé pour le modifier : il repasse en brouillon (à resoumettre au chef secteur, sauf pour le chef
+     * secteur lui-même, validé d'office). Ses lignes et leurs identifiants sont conservés ; les soumissions par activité sont
+     * levées pour que tout redevienne modifiable. Un planning soumis attend la décision du chef secteur : il ne se rouvre pas.
+     */
+    private AnnualPlan rouvrir(UUID compte, int annee) {
+        PlanRow plan = verrouiller(compte, annee);
+        if (!"VALIDE".equals(plan.statut())) {
+            throw conflit("SOUMIS".equals(plan.statut())
+                    ? "Le planning est soumis : il attend la décision du chef secteur."
+                    : "Le planning est déjà modifiable.");
+        }
+        jdbc.sql("update planning.plan_annuel set statut = 'BROUILLON', soumis_le = null, valide_le = null, valide_par = null, rejet_motif = null, rejet_le = null where id = :id")
+                .param("id", plan.id()).update();
+        jdbc.sql("delete from planning.soumission_activite where plan_id = :p").param("p", plan.id()).update();
         return construire(recharger(plan.id()));
     }
 

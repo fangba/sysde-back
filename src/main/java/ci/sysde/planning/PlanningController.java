@@ -83,6 +83,12 @@ class PlanningController {
         return service.soumettreMonPlanning(Acteur.depuis(auth), annee(annee));
     }
 
+    @PostMapping("/plannings/mon-planning/reouverture")
+    @PreAuthorize("hasAuthority('PERM_ENREGISTRER_PLANNING')")
+    AnnualPlan rouvrir(@RequestParam(required = false) Integer annee, Authentication auth) {
+        return service.rouvrirMonPlanning(Acteur.depuis(auth), annee(annee));
+    }
+
     @PostMapping("/plannings/mon-planning/activites/{activiteId}/soumission")
     @PreAuthorize("hasAuthority('PERM_ENREGISTRER_PLANNING')")
     AnnualPlan soumettreActivite(@PathVariable UUID activiteId, @RequestParam(required = false) Integer annee, Authentication auth) {
@@ -114,6 +120,12 @@ class PlanningController {
     @PreAuthorize("hasAuthority('PERM_ENREGISTRER_PLANNING')")
     AnnualPlan soumettreDuCollaborateur(@PathVariable UUID compteId, @RequestParam(required = false) Integer annee, Authentication auth) {
         return service.soumettreDuCollaborateur(Acteur.depuis(auth), compteId, annee(annee));
+    }
+
+    @PostMapping("/plannings/collaborateurs/{compteId}/reouverture")
+    @PreAuthorize("hasAuthority('PERM_ENREGISTRER_PLANNING')")
+    AnnualPlan rouvrirDuCollaborateur(@PathVariable UUID compteId, @RequestParam(required = false) Integer annee, Authentication auth) {
+        return service.rouvrirDuCollaborateur(Acteur.depuis(auth), compteId, annee(annee));
     }
 
     // ------------------------------------------------------------------ décisions du chef secteur

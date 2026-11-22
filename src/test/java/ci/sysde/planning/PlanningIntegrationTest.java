@@ -243,6 +243,82 @@ class PlanningIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void unPlanningValideSeRouvrePourEtreModifieEnGardantLesLignesInchangees() {
+        Secteur s = secteur("PL8", "04");
+        var saisi = put(s.moC(), "/plannings/mon-planning/lignes", List.of(
+                ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null), ligne("VISITE_PLANTATION", 4, 8, s, true, "PLANT-001")));
+        String planId = (String) saisi.getBody().get("id");
+        Map<String, String> avant = idsParDate(saisi.getBody());
+        // seul un planning validé se rouvre : brouillon et soumis, non
+        assertThat(statut(post(s.moC(), "/plannings/mon-planning/reouverture"))).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(post(s.moC(), "/plannings/mon-planning/soumission").getBody()).containsEntry("status", "SOUMIS");
+        assertThat(statut(post(s.moC(), "/plannings/mon-planning/reouverture"))).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(statut(post(s.cs(), "/plannings/" + planId + "/validation"))).isEqualTo(HttpStatus.OK);
+        assertThat(statut(put(s.moC(), "/plannings/mon-planning/lignes", List.of()))).isEqualTo(HttpStatus.CONFLICT);   // validé : fermé
+
+        // une date déjà réalisée sur le terrain
+        UUID realisee = UUID.fromString(avant.get(LocalDate.of(ANNEE, 3, 10).toString()));
+        var rea = new HashMap<String, Object>();
+        rea.put("lineId", realisee.toString());
+        rea.put("status", "EN_COURS");
+        rea.put("startedAt", java.time.OffsetDateTime.of(ANNEE, 3, 10, 8, 30, 0, 0, java.time.ZoneOffset.UTC).toString());
+        assertThat(s.moC().put().uri("/realisations/" + UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).body(rea)
+                .retrieve().toBodilessEntity().getStatusCode().is2xxSuccessful()).isTrue();
+
+        // réouverture : brouillon, mêmes lignes, mêmes identifiants, plus de validation
+        var rouvert = post(s.moC(), "/plannings/mon-planning/reouverture").getBody();
+        assertThat(rouvert).containsEntry("status", "BROUILLON").doesNotContainKey("rejection");
+        assertThat(idsParDate(rouvert)).isEqualTo(avant);
+        assertThat(statut(post(s.moC(), "/plannings/mon-planning/reouverture"))).isEqualTo(HttpStatus.CONFLICT);      // déjà modifiable
+
+        // on ne supprime pas, on ne déplace pas une date déjà réalisée
+        var sansRealisee = put(s.moC(), "/plannings/mon-planning/lignes", List.of(ligne("VISITE_PLANTATION", 4, 8, s, true, "PLANT-001")));
+        assertThat(statut(sansRealisee)).isEqualTo(HttpStatus.CONFLICT);
+        assertThat((String) sansRealisee.getBody().get("message")).contains("déjà été réalisée");
+        assertThat(statut(put(s.moC(), "/plannings/mon-planning/lignes", List.of(
+                ligne("PERFECTIONNEMENT_IN_SITU", 3, 12, s, true, null), ligne("VISITE_PLANTATION", 4, 8, s, true, "PLANT-001"))))).isEqualTo(HttpStatus.CONFLICT);
+
+        // modifier le reste : la date réalisée et la visite inchangée gardent leur identifiant, la nouvelle en reçoit un
+        var modifie = put(s.moC(), "/plannings/mon-planning/lignes", List.of(
+                ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null), ligne("VISITE_PLANTATION", 4, 8, s, true, "PLANT-001"),
+                ligne("VISITE_PLANTATION", 5, 6, s, true, "PLANT-002")));
+        assertThat(statut(modifie)).isEqualTo(HttpStatus.OK);
+        Map<String, String> apres = idsParDate(modifie.getBody());
+        assertThat(apres).hasSize(3).containsAllEntriesOf(avant);
+
+        // déplacer la visite non réalisée : l'ancienne ligne disparaît, la nouvelle a un autre identifiant
+        var deplace = put(s.moC(), "/plannings/mon-planning/lignes", List.of(
+                ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null), ligne("VISITE_PLANTATION", 4, 9, s, true, "PLANT-001"),
+                ligne("VISITE_PLANTATION", 5, 6, s, true, "PLANT-002")));
+        Map<String, String> finale = idsParDate(deplace.getBody());
+        assertThat(finale).containsEntry(LocalDate.of(ANNEE, 3, 10).toString(), realisee.toString())
+                .containsEntry(LocalDate.of(ANNEE, 5, 6).toString(), apres.get(LocalDate.of(ANNEE, 5, 6).toString()))
+                .doesNotContainKey(LocalDate.of(ANNEE, 4, 8).toString());
+        assertThat(finale.get(LocalDate.of(ANNEE, 4, 9).toString())).isNotEqualTo(avant.get(LocalDate.of(ANNEE, 4, 8).toString()));
+
+        // à resoumettre puis revalider comme un premier planning
+        assertThat(post(s.moC(), "/plannings/mon-planning/soumission").getBody()).containsEntry("status", "SOUMIS");
+        assertThat(statut(post(s.cs(), "/plannings/" + planId + "/validation"))).isEqualTo(HttpStatus.OK);
+
+        // le chef secteur, validé d'office, rouvre aussi son planning
+        put(s.cs(), "/plannings/mon-planning/lignes", List.of(ligne("CONFERENCE_THEMATIQUE", 6, 5, s, false, null)));
+        assertThat(post(s.cs(), "/plannings/mon-planning/soumission").getBody()).containsEntry("status", "VALIDE");
+        assertThat(post(s.cs(), "/plannings/mon-planning/reouverture").getBody()).containsEntry("status", "BROUILLON");
+        assertThat(post(s.cs(), "/plannings/mon-planning/soumission").getBody()).containsEntry("status", "VALIDE");
+    }
+
+    /** Identifiant de chaque ligne, par date de début (les dates de ce test sont toutes différentes). */
+    @SuppressWarnings("unchecked")
+    private Map<String, String> idsParDate(Map<String, Object> plan) {
+        Map<String, String> m = new HashMap<>();
+        for (Map<String, Object> l : (List<Map<String, Object>>) plan.get("lines")) {
+            m.put((String) l.get("date"), (String) l.get("id"));
+        }
+        return m;
+    }
+
+    @Test
     void lesActivitesSeSoumettentUneAUneEtSeVerrouillent() {
         Secteur s = secteur("PL5", "04");
         var mo = s.moC();
