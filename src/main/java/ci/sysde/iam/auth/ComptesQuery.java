@@ -47,6 +47,18 @@ public class ComptesQuery {
                 .optional().orElse(null);
     }
 
+    /** Section de l'affectation en cours (la première par nom s'il y en a plusieurs) ; nulle sans affectation à une section. */
+    private AuthDtos.Section sectionDe(UUID compteId) {
+        return jdbc.sql("""
+                        select sec.nom from iam.affectation f join referentiel.section sec on sec.id = f.section_id
+                         where f.compte_id = :id and f.fin is null and f.supprime_le is null and sec.supprime_le is null
+                         order by sec.nom limit 1
+                        """)
+                .param("id", compteId)
+                .query((rs, n) -> new AuthDtos.Section(rs.getString("nom")))
+                .optional().orElse(null);
+    }
+
     public List<String> permissionsDuProfil(String profil) {
         return jdbc.sql("select permission from iam.profil_permission where profil = :profil order by permission")
                 .param("profil", profil)
@@ -79,6 +91,7 @@ public class ComptesQuery {
                         new Operator(rs.getObject("operateur_id", UUID.class), rs.getString("acronyme"),
                                 rs.getString("denomination")),
                         secteurDe(compte.id()),
+                        sectionDe(compte.id()),
                         permissions))
                 .single();
     }

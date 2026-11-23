@@ -39,11 +39,16 @@ public final class AuthDtos {
             boolean administrator,
             Operator operator,
             Sector sector,
+            Section section,
             List<String> permissions) {
     }
 
     /** Secteur de rattachement d'un compte (son affectation en cours ; le premier par code s'il en a plusieurs) ; absent sans affectation. */
     public record Sector(String code, String name) {
+    }
+
+    /** Section de rattachement d'un compte (son affectation en cours, profil MO) ; absente sans affectation à une section. */
+    public record Section(String name) {
     }
 
     /** Rafraîchissement ou déconnexion : le jeton de rafraîchissement reçu à la connexion. */
