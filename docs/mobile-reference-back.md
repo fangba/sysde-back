@@ -28,7 +28,7 @@ Dernière mise à jour : 27 octobre 2026. Document de départ pour l'application
 - Planning annuel du collaborateur : lignes = période (début, fin incluses), activité, lot/section, plantation pour une visite. **Pas d'heures.**
 - États de planning et d'activité : brouillon, SOUMIS, VALIDE, REJETE (motif visible).
 - Référentiel : activités autorisées du poste (catégorie Formation / Visite / Rencontre, fréquence, durée en jours), lots, sections, groupes de vulgarisation, plantations affectées.
-- Plantations : viennent d'une base externe (API tierce, lecture seule). SysDE ne stocke que l'affectation plantation → section.
+- Plantations : dans SysDE (schéma `plantation`, V24). Une ligne de planning porte `plantationRef` (identifiant de la plantation) et `plantationName` (son nom) : le mobile doit afficher le nom.
 - Notifications : créées côté serveur à chaque validation ou rejet.
 
 ## 4. Données montantes (téléphone → serveur)

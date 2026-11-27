@@ -119,9 +119,9 @@ class PlanningIntegrationTest extends AbstractIntegrationTest {
         assertThat(statut(enregistre)).isEqualTo(HttpStatus.OK);
 
         var lignes = liste(enregistre.getBody(), "lines");
-        var vVisite = lignes.stream().filter(l -> "PLANT-001".equals(l.get("plantationRef"))).findFirst().orElseThrow();
+        var vVisite = lignes.stream().filter(l -> plantation(s, "PLANT-001").equals(l.get("plantationRef"))).findFirst().orElseThrow();
         var vInsitu = lignes.stream().filter(l -> l.get("plantationRef") == null).findFirst().orElseThrow();
-        var vSans = lignes.stream().filter(l -> "PLANT-002".equals(l.get("plantationRef"))).findFirst().orElseThrow();
+        var vSans = lignes.stream().filter(l -> plantation(s, "PLANT-002").equals(l.get("plantationRef"))).findFirst().orElseThrow();
         assertThat(invites(vVisite)).extracting(i -> i.get("lastName")).containsExactly("ADJOUA", "BROU"); // triés, sans doublon
         assertThat(invites(vVisite).get(0)).containsKeys("id", "firstName", "phone");
         assertThat(invites(vInsitu)).extracting(i -> i.get("id")).containsExactly(a);
@@ -136,7 +136,7 @@ class PlanningIntegrationTest extends AbstractIntegrationTest {
         seul.put("inviteeIds", List.of(b));
         var remplace = put(s.moC(), "/plannings/mon-planning/lignes", List.of(seul, ligne("PERFECTIONNEMENT_IN_SITU", 3, 10, s, true, null)));
         var lignes2 = liste(remplace.getBody(), "lines");
-        assertThat(lignes2.stream().filter(l -> "PLANT-001".equals(l.get("plantationRef"))).findFirst().orElseThrow()).satisfies(l ->
+        assertThat(lignes2.stream().filter(l -> plantation(s, "PLANT-001").equals(l.get("plantationRef"))).findFirst().orElseThrow()).satisfies(l ->
                 assertThat(invites(l)).extracting(i -> i.get("id")).containsExactly(b));
         assertThat(lignes2.stream().filter(l -> l.get("plantationRef") == null).findFirst().orElseThrow()).satisfies(l -> assertThat(invites(l)).isEmpty());
 

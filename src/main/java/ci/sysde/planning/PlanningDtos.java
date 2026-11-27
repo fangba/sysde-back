@@ -25,19 +25,26 @@ public final class PlanningDtos {
     }
 
     /**
-     * Une activité prévue : période, activité, lot ou section (identifiants), plantation visitée ou groupe animé,
-     * et les invités choisis à la planification ({@code invitees}, jamais nul).
+     * Une activité prévue : période, activité, lot ou section (identifiants), plantation visitée (son identifiant
+     * {@code plantationRef} et son nom {@code plantationName}) ou groupe animé, et les invités choisis à la planification
+     * ({@code invitees}, jamais nul).
      */
     public record PlanLine(UUID id, LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, Integer lotNumber,
-                           UUID sectionId, String sectionName, String plantationRef, UUID groupId, List<Invitee> invitees) {
+                           UUID sectionId, String sectionName, String plantationRef, UUID groupId, List<Invitee> invitees,
+                           String plantationName) {
 
         public PlanLine {
             invitees = invitees == null ? List.of() : invitees;
         }
 
         public PlanLine(UUID id, LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, Integer lotNumber,
+                        UUID sectionId, String sectionName, String plantationRef, UUID groupId, List<Invitee> invitees) {
+            this(id, date, endDate, activityId, lotId, lotNumber, sectionId, sectionName, plantationRef, groupId, invitees, null);
+        }
+
+        public PlanLine(UUID id, LocalDate date, LocalDate endDate, UUID activityId, UUID lotId, Integer lotNumber,
                         UUID sectionId, String sectionName, String plantationRef, UUID groupId) {
-            this(id, date, endDate, activityId, lotId, lotNumber, sectionId, sectionName, plantationRef, groupId, List.of());
+            this(id, date, endDate, activityId, lotId, lotNumber, sectionId, sectionName, plantationRef, groupId, List.of(), null);
         }
     }
 

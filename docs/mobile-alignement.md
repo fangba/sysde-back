@@ -61,7 +61,7 @@ Le back veut une présence par participant **et par jour**, dans la période de 
 - Le back n'a pas, dans la partie lue, de contrôle du statut du planning à l'envoi, et `/mobile/amorcage` renvoie le plan quel que soit son statut. Le mobile affiche-t-il les lignes d'un planning non validé ? Ton écran de mise à jour parle de « planning validé ». [décision] : le mobile ne travaille que sur les activités validées, et le back le refuse-t-il sinon ? [à vérifier].
 
 **E7. Plantations [écart] [à vérifier]**
-Le mobile affiche le nom de la plantation et de son propriétaire ; la ligne ne porte que `plantationRef`. Le back a un module plantations (base externe en lecture seule, plantations affectées aux sections) : [à vérifier] ce que le mobile peut lire (liste affectée, détail) pour résoudre la référence, et le sort du relevé de nouvelle plantation (contexte §3, ouvert).
+Le mobile affiche le nom de la plantation et de son propriétaire ; la ligne ne porte que `plantationRef`. Depuis le 24/11/2026 (V24) les plantations sont dans SysDE et la ligne porte `plantationRef` (identifiant) **et `plantationName`** (nom) : le mobile affiche le nom. [à vérifier] le sort du relevé de nouvelle plantation (contexte §3, ouvert).
 
 **E8. Types sans équivalent [écart] [décision]**
 `fair` (foire, avec contrôle) n'existe pas dans le programme du back. `orchard` (découverte du verger) existe : activité spontanée, sans ligne, avec `plantationRef` et position obligatoires.

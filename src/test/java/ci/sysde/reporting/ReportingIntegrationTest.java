@@ -43,7 +43,7 @@ class ReportingIntegrationTest extends AbstractIntegrationTest {
     @SuppressWarnings("unchecked")
     private UUID idLigne(Map<String, Object> plan, int jour, String plantation) {
         return ((List<Map<String, Object>>) plan.get("lines")).stream()
-                .filter(l -> l.get("date").toString().endsWith("-06-" + String.format("%02d", jour)) && java.util.Objects.equals(plantation, l.get("plantationRef")))
+                .filter(l -> l.get("date").toString().endsWith("-06-" + String.format("%02d", jour)) && java.util.Objects.equals(plantation == null ? null : plantation(secteur("RPT", "03"), plantation), l.get("plantationRef")))
                 .map(l -> UUID.fromString((String) l.get("id"))).findFirst().orElseThrow();
     }
 

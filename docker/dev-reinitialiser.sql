@@ -29,7 +29,7 @@ TRUNCATE
     planning.photo_realisation, planning.ligne_invite,
     planning.soumission_activite, planning.ligne_planning, planning.plan_annuel,
     planning.membre_groupe, planning.groupe_vulgarisation, planning.participant,
-    referentiel.affectation_plantation, referentiel.import_contour, referentiel.section;
+    plantation.plantation, referentiel.import_contour, referentiel.section;
 
 -- Sans compte connecté (app.compte_id absent), la base n'accepte que la création d'un administrateur : c'est le mécanisme
 -- d'amorçage. Le numéro (00001, la numérotation repart à zéro) et le matricule sont attribués par la base.

@@ -158,13 +158,40 @@ public class PlanningService {
                         return null;
                     }).list();
         }
-        List<PlanLine> vues = saisie.stream().map(l -> new PlanLine(null, l.date(), l.endDate() == null ? l.date() : l.endDate(),
-                l.activityId(), l.lotId(), l.lotId() == null ? null : lots.get(l.lotId()), l.sectionId(),
-                l.sectionId() == null ? null : sections.get(l.sectionId()),
-                l.plantationRef() == null || l.plantationRef().isBlank() ? null : l.plantationRef().strip(), l.groupId())).toList();
+        Map<String, String> nomsPlantations = nomsDePlantations(saisie);
+        List<PlanLine> vues = saisie.stream().map(l -> {
+            String ref = l.plantationRef() == null || l.plantationRef().isBlank() ? null : l.plantationRef().strip();
+            return new PlanLine(null, l.date(), l.endDate() == null ? l.date() : l.endDate(),
+                    l.activityId(), l.lotId(), l.lotId() == null ? null : lots.get(l.lotId()), l.sectionId(),
+                    l.sectionId() == null ? null : sections.get(l.sectionId()), ref, l.groupId(), List.of(),
+                    ref == null ? null : nomsPlantations.get(ref));
+        }).toList();
         return activitesDuProfil(acteur.profil(), true).stream()
                 .map(a -> ControleFrequences.controler(a, vues.stream().filter(l -> l.activityId().equals(a.id())).toList()))
                 .toList();
+    }
+
+    /** Nom des plantations citées par des lignes pas encore enregistrées (identifiant en texte -> nom) ; les identifiants inconnus sont ignorés. */
+    private Map<String, String> nomsDePlantations(List<PlanLineInput> lignes) {
+        Set<UUID> ids = new HashSet<>();
+        for (PlanLineInput l : lignes) {
+            if (l.plantationRef() != null && !l.plantationRef().isBlank()) {
+                try {
+                    ids.add(UUID.fromString(l.plantationRef().strip()));
+                } catch (IllegalArgumentException ignoree) {
+                    // identifiant invalide : pas de nom, l'enregistrement le refusera
+                }
+            }
+        }
+        Map<String, String> noms = new HashMap<>();
+        if (!ids.isEmpty()) {
+            jdbc.sql("select id_plantation, nom_plantation from plantation.plantation where id_plantation in (:ids)")
+                    .param("ids", ids).query((rs, n) -> {
+                        noms.put(rs.getObject("id_plantation", UUID.class).toString(), rs.getString("nom_plantation"));
+                        return null;
+                    }).list();
+        }
+        return noms;
     }
 
     /** Contrôle du planning d'un collaborateur du secteur (chef secteur). */
@@ -396,7 +423,7 @@ public class PlanningService {
         Set<UUID> verrouillees = new HashSet<>(jdbc.sql("select activite_id from planning.soumission_activite where plan_id = :p and statut in ('SOUMIS', 'VALIDE')")
                 .param("p", plan.id()).query(UUID.class).list());
         // Les lignes d'une activité soumise ou validée ne bougent pas : le client doit les renvoyer à l'identique.
-        List<String> existantesVerrouillees = new ArrayList<>(jdbc.sql("select activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref, groupe_id from planning.ligne_planning where plan_id = :p and supprime_le is null")
+        List<String> existantesVerrouillees = new ArrayList<>(jdbc.sql("select activite_id, date_debut, date_fin, lot_id, section_id, plantation_id::text as plantation_ref, groupe_id from planning.ligne_planning where plan_id = :p and supprime_le is null")
                 .param("p", plan.id()).query((rs, n) -> verrouillees.contains(rs.getObject("activite_id", UUID.class))
                         ? cle(rs.getObject("activite_id", UUID.class), rs.getObject("date_debut", LocalDate.class), rs.getObject("date_fin", LocalDate.class),
                         rs.getObject("lot_id", UUID.class), rs.getObject("section_id", UUID.class), rs.getString("plantation_ref"), rs.getObject("groupe_id", UUID.class))
@@ -413,7 +440,7 @@ public class PlanningService {
         // Les lignes inchangées gardent leur identifiant (les réalisations et le mobile s'y rattachent) ; seules les lignes
         // retirées ou modifiées sont supprimées, et une date déjà réalisée ne peut être ni supprimée ni modifiée.
         List<Existante> existantes = jdbc.sql("""
-                        select l.id, l.activite_id, l.date_debut, l.date_fin, l.lot_id, l.section_id, l.plantation_ref, l.groupe_id,
+                        select l.id, l.activite_id, l.date_debut, l.date_fin, l.lot_id, l.section_id, l.plantation_id::text as plantation_ref, l.groupe_id,
                                exists (select 1 from planning.realisation r where r.ligne_id = l.id) as realisee
                           from planning.ligne_planning l where l.plan_id = :p and l.supprime_le is null
                          order by l.date_debut, l.id
@@ -456,8 +483,8 @@ public class PlanningService {
         conservees.forEach(this::synchroniserInvites);
         for (PlanLineInput l : aInserer) {
             UUID ligneId = jdbc.sql("""
-                            insert into planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref, groupe_id)
-                            values (:p, :a, :d, :f, :lot, :section, :plantation, :groupe)
+                            insert into planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_id, groupe_id)
+                            values (:p, :a, :d, :f, :lot, :section, cast(:plantation as uuid), :groupe)
                             returning id
                             """)
                     .param("p", plan.id()).param("a", l.activityId()).param("d", l.date()).param("f", l.endDate() == null ? l.date() : l.endDate())
@@ -640,9 +667,9 @@ public class PlanningService {
                 throw invalide("Un invité n'existe pas ou n'appartient pas à l'opérateur du titulaire.");
             }
         }
-        // Plantations visitées : elles doivent exister dans la base externe et se trouver dans le lot de la ligne.
+        // Plantations visitées : elles doivent exister, se trouver dans le lot de la ligne et ne pas être détruites à la date de la visite.
         plantations.verifier(lignes.stream().filter(l -> l.plantationRef() != null && !l.plantationRef().isBlank())
-                .map(l -> new PlantationsDuPlanning.Citation(l.plantationRef().strip(), l.lotId())).toList());
+                .map(l -> new PlantationsDuPlanning.Citation(l.plantationRef().strip(), l.lotId(), l.date())).toList());
     }
 
     /** Le profil de l'appelant a-t-il un planning d'activité ? */
@@ -760,10 +787,11 @@ public class PlanningService {
         Map<UUID, List<PlanLine>> lignes = new HashMap<>();
         jdbc.sql("""
                         select l.plan_id, l.id, l.date_debut, l.date_fin, l.activite_id, l.lot_id, lot.numero, l.section_id, s.nom as section_nom,
-                               l.plantation_ref, l.groupe_id
+                               l.plantation_id::text as plantation_ref, pl.nom_plantation as plantation_nom, l.groupe_id
                           from planning.ligne_planning l
                           left join referentiel.lot lot on lot.id = l.lot_id
                           left join referentiel.section s on s.id = l.section_id
+                          left join plantation.plantation pl on pl.id_plantation = l.plantation_id
                          where l.plan_id in (:ids) and l.supprime_le is null
                          order by l.date_debut, l.date_fin, l.id
                         """)
@@ -773,7 +801,8 @@ public class PlanningService {
                             rs.getObject("id", UUID.class), rs.getObject("date_debut", LocalDate.class), rs.getObject("date_fin", LocalDate.class),
                             rs.getObject("activite_id", UUID.class), rs.getObject("lot_id", UUID.class), rs.getObject("numero", Integer.class),
                             rs.getObject("section_id", UUID.class), rs.getString("section_nom"), rs.getString("plantation_ref"),
-                            rs.getObject("groupe_id", UUID.class), invites.getOrDefault(rs.getObject("id", UUID.class), List.of())));
+                            rs.getObject("groupe_id", UUID.class), invites.getOrDefault(rs.getObject("id", UUID.class), List.of()),
+                            rs.getString("plantation_nom")));
                     return null;
                 }).list();
         Map<UUID, List<Submission>> soumissions = new HashMap<>();

@@ -129,7 +129,8 @@ final class ControleFrequences {
             return "";
         }
         return switch (par) {
-            case "PLANTATION" -> l.plantationRef() == null ? "Sans plantation" : "Plantation " + l.plantationRef();
+            case "PLANTATION" -> l.plantationRef() == null ? "Sans plantation"
+                    : l.plantationName() != null ? l.plantationName() : "Plantation " + l.plantationRef();
             case "GROUPE" -> l.groupId() == null ? "Sans groupe" : "Groupe " + l.groupId().toString().substring(0, 8);
             case "LOT" -> l.lotNumber() == null ? "Sans lot" : "Lot " + l.lotNumber();
             default -> lieu(l);

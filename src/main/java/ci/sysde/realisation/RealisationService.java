@@ -58,7 +58,7 @@ public class RealisationService {
     }
 
     private static final String COLONNES = """
-            select r.id, r.ligne_id, l.plan_id, r.compte_id, r.activite_id, r.plantation_ref, r.statut, r.debut_le, r.fin_le, r.latitude,
+            select r.id, r.ligne_id, l.plan_id, r.compte_id, r.activite_id, r.plantation_id::text as plantation_ref, r.statut, r.debut_le, r.fin_le, r.latitude,
                    r.longitude, r.precision_m, r.observations, r.recu_le, r.version
               from planning.realisation r
               left join planning.ligne_planning l on l.id = r.ligne_id
@@ -127,9 +127,9 @@ public class RealisationService {
 
         if (existante == null) {
             jdbc.sql("""
-                            insert into planning.realisation (id, ligne_id, activite_id, plantation_ref, compte_id, statut, debut_le, fin_le, latitude,
+                            insert into planning.realisation (id, ligne_id, activite_id, plantation_id, compte_id, statut, debut_le, fin_le, latitude,
                                                               longitude, precision_m, observations, empreinte)
-                            values (:id, :ligne, :activite, :plantation, :compte, :statut, :debut, :fin, :lat, :lon, :precision, :obs, :empreinte)
+                            values (:id, :ligne, :activite, cast(:plantation as uuid), :compte, :statut, :debut, :fin, :lat, :lon, :precision, :obs, :empreinte)
                             """)
                     .param("id", id).param("ligne", cible.ligneId()).param("activite", cible.activiteId())
                     .param("plantation", cible.ligneId() == null ? in.plantationRef().strip() : null).param("compte", acteur.compteId()).param("statut", in.status())
@@ -139,7 +139,7 @@ public class RealisationService {
         } else {
             jdbc.sql("""
                             update planning.realisation
-                               set plantation_ref = :plantation, statut = :statut, debut_le = :debut, fin_le = :fin, latitude = :lat, longitude = :lon, precision_m = :precision,
+                               set plantation_id = cast(:plantation as uuid), statut = :statut, debut_le = :debut, fin_le = :fin, latitude = :lat, longitude = :lon, precision_m = :precision,
                                    observations = :obs, empreinte = :empreinte, version = version + 1, recu_le = now()
                              where id = :id
                             """)
@@ -275,8 +275,8 @@ public class RealisationService {
         if (in.latitude() == null || in.longitude() == null) {
             throw invalide("La position est obligatoire pour une activité spontanée.");
         }
-        plantations.verifier(List.of(new PlantationsDuPlanning.Citation(in.plantationRef().strip(), null)));
         LocalDate jour = in.startedAt().toLocalDate();
+        plantations.verifier(List.of(new PlantationsDuPlanning.Citation(in.plantationRef().strip(), null, jour)));
         return new Cible(null, in.activityId(), jour, jour);
     }
 

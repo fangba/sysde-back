@@ -37,7 +37,7 @@ class ReportingSpontaneesIntegrationTest extends AbstractIntegrationTest {
         var m = new HashMap<String, Object>();
         OffsetDateTime debut = OffsetDateTime.of(ANNEE, 9, jour, 8, 0, 0, 0, ZoneOffset.UTC);
         m.put("activityId", activite("DECOUVERTE_VERGER").toString());
-        m.put("plantationRef", plantation);
+        m.put("plantationRef", plantation(secteur("RSP", "04"), plantation));
         m.put("status", statut);
         m.put("startedAt", debut.toString());
         if ("TERMINEE".equals(statut)) {

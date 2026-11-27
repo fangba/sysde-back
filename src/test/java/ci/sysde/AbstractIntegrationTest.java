@@ -274,9 +274,44 @@ public abstract class AbstractIntegrationTest {
             m.put("sectionId", s.section().toString());
         }
         if (plantation != null) {
-            m.put("plantationRef", plantation);
+            m.put("plantationRef", estUuid(plantation) ? plantation : plantation(s, plantation));
         }
         return m;
+    }
+
+    private static boolean estUuid(String texte) {
+        try {
+            UUID.fromString(texte);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Une plantation d'essai : créée au premier appel (même code, même opérateur), dans le premier lot de l'équipe, puis retrouvée.
+     * Renvoie son identifiant en texte, tel que le planning l'attend dans {@code plantationRef}.
+     */
+    protected String plantation(Secteur s, String code) {
+        return jdbc.sql("select id_plantation::text from plantation.plantation where code_plantation = :c and operateur_id = :o and supprime_le is null")
+                .param("c", code).param("o", s.equipe().operateur()).query(String.class).optional()
+                .orElseGet(() -> creerPlantation(s.equipe().operateur(), s.equipe().lots().get(0), code, null, null).toString());
+    }
+
+    /**
+     * Crée une plantation d'essai (clone PB260, plantée en 2015, saignée depuis 2018). {@code wkt} : contour en WKT (longitude latitude),
+     * ou {@code null} ; {@code anneeDestruction} : année de destruction, ou {@code null}.
+     */
+    protected UUID creerPlantation(UUID operateur, UUID lot, String code, String wkt, Integer anneeDestruction) {
+        return jdbc.sql("""
+                        insert into plantation.plantation (nom_plantation, code_plantation, operateur_id, lot_id, nom_planteur, village, clone,
+                                                           superficie_declaree_ha, annee_planting, annee_saignee, annee_destruction, geom)
+                        values (:c, :c, :o, :l, 'Planteur ' || :c, 'Village', 'PB260', 12.5, 2015, 2018, :d,
+                                case when cast(:g as text) is null then null else ST_Multi(ST_GeomFromText(cast(:g as text), 4326)) end)
+                        returning id_plantation
+                        """)
+                .param("c", code).param("o", operateur).param("l", lot).param("d", anneeDestruction).param("g", wkt)
+                .query(UUID.class).single();
     }
 
     protected org.springframework.http.ResponseEntity<Map<String, Object>> put(RestClient c, String chemin, Object lignes) {

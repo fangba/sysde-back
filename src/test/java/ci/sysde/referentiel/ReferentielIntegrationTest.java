@@ -366,7 +366,7 @@ class ReferentielIntegrationTest extends AbstractIntegrationTest {
 
         var cat = ad.get().uri("/permissions/catalogue").retrieve().toEntity(OBJET).getBody();
         assertThat((List<?>) cat.get("profiles")).hasSize(10);
-        assertThat((List<?>) cat.get("permissions")).hasSize(22);
+        assertThat((List<?>) cat.get("permissions")).hasSize(23);     // dont GERER_PLANTATION (V24)
 
         Map<String, List<String>> droits = ad.get().uri("/permissions").retrieve().toEntity(DROITS).getBody();
         assertThat(droits).containsKeys("AD", "SU", "CD", "CS", "CF", "CO", "FS", "MO", "ES", "SE");

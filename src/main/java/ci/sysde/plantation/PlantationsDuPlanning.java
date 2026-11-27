@@ -1,81 +1,65 @@
 package ci.sysde.plantation;
 
-import java.util.HashMap;
+import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import ci.sysde.common.BusinessException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Vérifie les plantations citées par les lignes de planning (visites) : la plantation existe dans la base externe et se
- * trouve dans le lot de la ligne. Désactivée par défaut ({@code sysde.plantations.verification-planning}) tant que le
- * contrat réel du tiers n'est pas connu : un contrat faux bloquerait la saisie des plannings.
- * Si la source est injoignable ou non configurée, la saisie n'est pas bloquée (la vérification est sautée, avec une alerte).
+ * Vérifie les plantations citées par les visites (lignes de planning et activités spontanées) avant l'écriture : la
+ * plantation existe, se trouve dans le lot de la ligne et n'est pas détruite à la date de la visite. La base refuse
+ * déjà ces cas (clé étrangère, déclencheur) ; ici le message est précis et l'erreur est un 400 ou un 422 lisible.
  */
 @Component
 public class PlantationsDuPlanning {
 
-    private static final Logger JOURNAL = LoggerFactory.getLogger(PlantationsDuPlanning.class);
-
-    /** Une plantation citée par une ligne, dans le lot de cette ligne. */
-    public record Citation(String ref, UUID lotId) {
+    /** Une plantation citée : {@code ref} (identifiant en texte), le lot de la ligne si elle en a un, la date de la visite. */
+    public record Citation(String ref, UUID lotId, LocalDate date) {
     }
 
-    private final SourcePlantations source;
-    private final JdbcClient jdbc;
-    private final boolean active;
+    private final PlantationRepository plantations;
 
-    PlantationsDuPlanning(SourcePlantations source, JdbcClient jdbc,
-                          @Value("${sysde.plantations.verification-planning:false}") boolean active) {
-        this.source = source;
-        this.jdbc = jdbc;
-        this.active = active;
+    PlantationsDuPlanning(PlantationRepository plantations) {
+        this.plantations = plantations;
     }
 
-    /** 400 si une plantation est inconnue de la base externe ou n'est pas dans le lot indiqué. */
+    /** 400 si une plantation est inconnue ou hors du lot indiqué ; 422 si elle est détruite à la date de la visite. */
     public void verifier(List<Citation> citations) {
-        if (!active || citations.isEmpty()) {
-            return;
-        }
-        Map<String, UUID> lotParRef = new HashMap<>();
+        Set<String> vues = new HashSet<>();
         for (Citation c : citations) {
-            lotParRef.putIfAbsent(c.ref(), c.lotId());
-        }
-        for (Map.Entry<String, UUID> e : lotParRef.entrySet()) {
-            PlantationExterne p;
-            try {
-                p = source.trouver(e.getKey()).orElse(null);
-            } catch (BusinessException indisponible) {
-                JOURNAL.warn("Vérification des plantations du planning sautée : {}", indisponible.getMessage());
-                return;
+            if (!vues.add(c.ref() + "|" + c.lotId() + "|" + c.date())) {
+                continue;
             }
+            PlantationLue p = identifiant(c.ref()) == null ? null : plantations.trouver(identifiant(c.ref())).orElse(null);
             if (p == null) {
-                throw invalide("La plantation « " + e.getKey() + " » n'existe pas dans la base des plantations.");
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "REQUETE_INVALIDE",
+                        "La plantation « " + c.ref() + " » n'existe pas.");
             }
-            if (e.getValue() != null && !dansLeLot(p, e.getValue())) {
-                throw invalide("La plantation « " + e.getKey() + " » n'est pas dans le lot indiqué (secteur " + p.secteurCode()
-                        + ", lot " + p.lot() + ").");
+            if (c.lotId() != null && !c.lotId().equals(p.lotId())) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "REQUETE_INVALIDE",
+                        "La plantation « " + nom(p) + " » n'est pas dans le lot indiqué (lot " + p.numeroLot() + ").");
+            }
+            if (c.date() != null && p.anneeDestruction() != null && p.anneeDestruction() <= c.date().getYear()) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "REGLE_METIER",
+                        "La plantation « " + nom(p) + " » est détruite depuis " + p.anneeDestruction() + " : elle ne peut plus être visitée.");
             }
         }
     }
 
-    private boolean dansLeLot(PlantationExterne p, UUID lotId) {
-        return jdbc.sql("""
-                        select count(*) from referentiel.lot l join referentiel.secteur s on s.id = l.secteur_id
-                         where l.id = :lot and s.code = :code and l.numero = :numero
-                        """)
-                .param("lot", lotId).param("code", p.secteurCode()).param("numero", p.lot())
-                .query(Long.class).single() > 0;
+    private static String nom(PlantationLue p) {
+        return p.code() != null ? p.code() : p.nom();
     }
 
-    private static BusinessException invalide(String message) {
-        return new BusinessException(HttpStatus.BAD_REQUEST, "REQUETE_INVALIDE", message);
+    private static UUID identifiant(String ref) {
+        try {
+            return UUID.fromString(ref.strip());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

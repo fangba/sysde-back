@@ -24,14 +24,19 @@
 -- Relançable : ce qui existe déjà est conservé (un planning déjà présent n'est pas réécrit).
 -- Connexion sur le mobile : SAPH-MO/CF/CS/CO/ES/FS-00001, mot de passe Firca-Dev-2026.
 --
--- Les références de plantation (4417, 4420...) sont de simples textes : le back ne les vérifie pas par défaut
--- (sysde.plantations.verification-planning désactivé). Elles ne correspondent pas à celles du simulateur.
+-- Les plantations visitées (codes 4398, 4417, 4420, 4501, 4502) sont créées chez SAPH dans le premier lot du secteur
+-- (plantation.plantation) : les lignes de planning y renvoient par une vraie clé étrangère (plantation_id).
 -- La formation initiale dure 20 jours : le mobile la télécharge mais ne sait pas encore l'envoyer (présence par jour).
 
 -- Jour relatif à aujourd'hui, ramené dans l'année en cours (le planning n'accepte que des dates de son année).
 CREATE FUNCTION pg_temp.jour(p_decalage integer) RETURNS date LANGUAGE sql AS $$
   SELECT LEAST(GREATEST(current_date + p_decalage, date_trunc('year', current_date)::date),
                (date_trunc('year', current_date) + interval '1 year' - interval '1 day')::date)
+$$;
+
+-- Identifiant de la plantation d'un code (celles que ce script crée chez SAPH).
+CREATE FUNCTION pg_temp.plantation(p_code text) RETURNS uuid LANGUAGE sql AS $$
+  SELECT id_plantation FROM plantation.plantation WHERE code_plantation = p_code AND supprime_le IS NULL
 $$;
 
 DO $$
@@ -115,6 +120,13 @@ BEGIN
     SELECT id INTO v_nord FROM referentiel.section WHERE lot_id = v_lot AND numero = 1 AND supprime_le IS NULL;
     SELECT id INTO v_sud  FROM referentiel.section WHERE lot_id = v_lot AND numero = 2 AND supprime_le IS NULL;
 
+    -- Plantations visitées par les plannings ci-dessous (idempotent : un code déjà présent est conservé).
+    INSERT INTO plantation.plantation (nom_plantation, code_plantation, operateur_id, lot_id, nom_planteur, village,
+                                       annee_planting, annee_saignee, superficie_declaree_ha)
+    SELECT 'Plantation ' || x.code, x.code, v_saph, v_lot, 'Planteur ' || x.code, 'Village ' || x.code, 2008, 2015, x.ha
+      FROM (VALUES ('4398', 12.0), ('4417', 25.0), ('4420', 8.5), ('4501', 40.0), ('4502', 5.0)) AS x(code, ha)
+     WHERE NOT EXISTS (SELECT 1 FROM plantation.plantation p WHERE p.code_plantation = x.code AND p.operateur_id = v_saph AND p.supprime_le IS NULL);
+
     -- 3. Affectations : par le chef secteur (un seul secteur à la fois, le moniteur n'a qu'une section).
     FOR r IN SELECT * FROM (VALUES
         ('SAPH-CS-00001', NULL::uuid, NULL::uuid),
@@ -195,8 +207,8 @@ BEGIN
     ELSE
         PERFORM set_config('app.compte_id', v_mo::text, true);
         INSERT INTO planning.plan_annuel (compte_id, annee) VALUES (v_mo, v_annee) RETURNING id INTO v_plan;
-        INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref, groupe_id)
-        SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, v_nord, x.plantation, x.groupe
+        INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_id, groupe_id)
+        SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, v_nord, pg_temp.plantation(x.plantation), x.groupe
           FROM (VALUES
             (a_visite,  -5, '4398', NULL::uuid),   -- en retard
             (a_visite,   0, '4417', NULL),         -- aujourd'hui
@@ -239,8 +251,8 @@ BEGIN
         IF v_plan IS NULL THEN
             INSERT INTO planning.plan_annuel (compte_id, annee) VALUES (v_cs, v_annee) RETURNING id INTO v_plan;
         END IF;
-        INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_ref)
-        SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.plantation
+        INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_id)
+        SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, pg_temp.plantation(x.plantation)
           FROM (VALUES
             (a_visite,  -4, '4398'),   -- en retard
             (a_visite,   0, '4420'),   -- aujourd'hui
@@ -269,8 +281,8 @@ BEGIN
             INSERT INTO planning.plan_annuel (compte_id, annee) VALUES (v_part, v_annee) RETURNING id INTO v_plan;
         END IF;
         IF r.matricule = 'SAPH-CO-00001' THEN
-            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_ref)
-            SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.section, x.plantation
+            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, section_id, plantation_id)
+            SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.section, pg_temp.plantation(x.plantation)
               FROM (VALUES
                 (a_visite,     -3, v_nord, '4398'),   -- en retard
                 (a_visite,      0, v_nord, '4420'),   -- aujourd'hui
@@ -279,8 +291,8 @@ BEGIN
                 (a_conformite,  6, v_nord, '4417')    -- à venir
               ) AS x(activite, decalage, section, plantation);
         ELSIF r.matricule = 'SAPH-ES-00001' THEN
-            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_ref)
-            SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, x.plantation
+            INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_id)
+            SELECT v_plan, x.activite, pg_temp.jour(x.decalage), pg_temp.jour(x.decalage), v_lot, pg_temp.plantation(x.plantation)
               FROM (VALUES
                 (a_interv, -3, '4398'),   -- en retard
                 (a_interv,  0, '4420'),   -- aujourd'hui
@@ -315,8 +327,8 @@ BEGIN
       JOIN planning.participant p ON p.operateur_id = v_saph AND p.supprime_le IS NULL
      WHERE l.supprime_le IS NULL AND pa.annee = v_annee
        AND ((pa.compte_id = v_cs AND a.code IN ('CONFERENCE_THEMATIQUE', 'VOYAGE_ETUDE') AND p.nom IN ('KOUAME', 'TRAORE', 'EHUI', 'TANOH'))
-         OR (pa.compte_id = v_cs AND a.code = 'VISITE_PLANTATION' AND l.plantation_ref = '4420' AND p.nom IN ('KOUAME', 'ZADI'))
-         OR (pa.compte_id = v_mo AND a.code = 'VISITE_PLANTATION' AND l.plantation_ref = '4417' AND p.nom IN ('BROU', 'KONAN')))
+         OR (pa.compte_id = v_cs AND a.code = 'VISITE_PLANTATION' AND l.plantation_id = pg_temp.plantation('4420') AND p.nom IN ('KOUAME', 'ZADI'))
+         OR (pa.compte_id = v_mo AND a.code = 'VISITE_PLANTATION' AND l.plantation_id = pg_temp.plantation('4417') AND p.nom IN ('BROU', 'KONAN')))
     ON CONFLICT DO NOTHING;
 END $$;
 

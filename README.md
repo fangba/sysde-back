@@ -78,7 +78,7 @@ l'application, avec compte, utilisateur et profil de l'acteur.
 
 ### Tests
 
-`src/test/resources/db/regles_metier.sql` vérifie ces règles sur une base migrée (252 contrôles avec PostGIS, 241 sans) :
+`src/test/resources/db/regles_metier.sql` vérifie ces règles sur une base migrée (292 contrôles avec PostGIS depuis V24, dont 40 sur les plantations) :
 
 ```bash
 psql -v ON_ERROR_STOP=1 -d sysde_test -f src/test/resources/db/regles_metier.sql

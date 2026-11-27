@@ -1,10 +1,12 @@
 package ci.sysde.plantation;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import ci.sysde.common.BusinessException;
 import ci.sysde.plantation.PlantationDtos.MapLotOption;
@@ -26,10 +28,12 @@ class CarteService {
 
     private final Territoire territoire;
     private final PlantationService plantations;
+    private final PlantationRepository depot;
 
-    CarteService(Territoire territoire, PlantationService plantations) {
+    CarteService(Territoire territoire, PlantationService plantations, PlantationRepository depot) {
         this.territoire = territoire;
         this.plantations = plantations;
+        this.depot = depot;
     }
 
     @Transactional(readOnly = true)
@@ -54,8 +58,9 @@ class CarteService {
         return List.copyOf(operateurs.values());
     }
 
+    /** Plantations géoréférencées d'un opérateur, avec leur contour ; les détruites ne sont montrées que si {@code detruites}. */
     @Transactional(readOnly = true)
-    List<MapPlantation> plantations(Acteur acteur, UUID operateurId, UUID secteurId, Integer lot, String section) {
+    List<MapPlantation> plantations(Acteur acteur, UUID operateurId, UUID secteurId, Integer lot, String section, boolean detruites) {
         List<LotInfo> visibles = territoire.visibles(acteur);
         if (visibles.stream().noneMatch(l -> operateurId.equals(l.operateurId()))) {
             throw refuse("Cet opérateur n'est pas dans votre périmètre.");
@@ -63,11 +68,18 @@ class CarteService {
         if (secteurId != null && visibles.stream().noneMatch(l -> secteurId.equals(l.secteurId()))) {
             throw refuse("Ce secteur n'est pas dans votre périmètre.");
         }
-        return plantations.vues(acteur, secteurId, operateurId, lot, null).stream()
-                .filter(v -> !v.p().polygone().isEmpty())
-                .map(v -> new MapPlantation(v.p().ref(), v.p().code(), v.p().planteurNom(), v.lot().operateurId(), v.lot().secteurId(),
-                        v.lot().numero(), v.sectionNom() != null ? v.sectionNom() : v.p().section(), v.p().superficieHa(),
-                        v.p().polygone()))
+        Map<UUID, LotInfo> lots = plantations.lotsVisibles(acteur, secteurId, operateurId, lot).stream()
+                .collect(Collectors.toMap(LotInfo::id, l -> l, (a, b) -> a));
+        return depot.carte(lots.keySet(), !detruites).stream()
+                .filter(c -> !c.polygone().isEmpty())
+                .map(c -> {
+                    PlantationLue p = c.p();
+                    LotInfo l = lots.get(p.lotId());
+                    return new MapPlantation(p.id().toString(), p.code() != null ? p.code() : p.nom(),
+                            p.planteurNom() == null ? "" : p.planteurNom(), l.operateurId(), l.secteurId(), l.numero(),
+                            p.sectionNom() == null ? "" : p.sectionNom(),
+                            p.superficieHa() == null ? BigDecimal.ZERO : p.superficieHa(), c.polygone());
+                })
                 .filter(m -> section == null || section.isBlank() || section.equals(m.section()))
                 .toList();
     }

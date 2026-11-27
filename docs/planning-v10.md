@@ -4,7 +4,7 @@ Source : « Programme d'activité » fourni le 14/11/2026 (3 familles, 11 activi
 
 ## Tables (15)
 - **Référentiel** : `planning.activite` (11 lignes), `planning.activite_profil` (15 lignes : qui réalise quoi, fréquence, tranche de superficie, règle de calcul), `planning.critere_evaluation` (5 lignes).
-- **Territoire** : `referentiel.affectation_plantation` (plantation de la base externe affectée à une section, une seule section ouverte par plantation).
+- **Territoire** : la section d'une plantation est `plantation.section_id` (V24 : `referentiel.affectation_plantation` a disparu ; `plantation_ref` est devenu `plantation_id`, clé étrangère vers `plantation.plantation`).
 - **Groupes** : `planning.groupe_vulgarisation`, `planning.participant`, `planning.membre_groupe`.
 - **Planning** : `planning.plan_annuel` (un par compte et par année : brouillon, soumis, validé), `planning.ligne_planning`, `planning.soumission_activite`.
 - **Réalisation** : `planning.realisation`, `planning.presence` (par jour), `planning.evaluation` (bon, moyen, mauvais par critère), `planning.appreciation`, `planning.rapport`.

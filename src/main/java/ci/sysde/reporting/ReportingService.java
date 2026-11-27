@@ -77,8 +77,8 @@ class ReportingService {
                           and not ST_Covers(sc.geom, ST_SetSRID(ST_MakePoint(r.longitude, r.latitude), 4326))
                           and not ST_DWithin(sc.geom::geography, ST_SetSRID(ST_MakePoint(r.longitude, r.latitude), 4326)::geography,
                                              greatest(coalesce(r.precision_m, 0), 50)) then 'HORS_SECTEUR'
-                     when l.plantation_ref is not null and count(*) filter (where r.statut = 'TERMINEE')
-                            over (partition by p.compte_id, l.activite_id, l.plantation_ref, (r.debut_le at time zone 'UTC')::date) > 1 then 'DOUBLON'
+                     when l.plantation_id is not null and count(*) filter (where r.statut = 'TERMINEE')
+                            over (partition by p.compte_id, l.activite_id, l.plantation_id, (r.debut_le at time zone 'UTC')::date) > 1 then 'DOUBLON'
                      when extract(epoch from (r.fin_le - r.debut_le)) / 60 < :seuil then 'COURTE'
                    end as anomalie
               from planning.ligne_planning l
@@ -107,7 +107,7 @@ class ReportingService {
                                              and (ST_Covers(s.geom, ST_SetSRID(ST_MakePoint(r.longitude, r.latitude), 4326))
                                                   or ST_DWithin(s.geom::geography, ST_SetSRID(ST_MakePoint(r.longitude, r.latitude), 4326)::geography,
                                                                 greatest(coalesce(r.precision_m, 0), 50)))) then 'HORS_SECTEUR'
-                     when count(*) over (partition by r.compte_id, r.activite_id, r.plantation_ref, (r.debut_le at time zone 'UTC')::date) > 1 then 'DOUBLON'
+                     when count(*) over (partition by r.compte_id, r.activite_id, r.plantation_id, (r.debut_le at time zone 'UTC')::date) > 1 then 'DOUBLON'
                    end as anomalie
               from planning.realisation r
              where r.ligne_id is null and r.supprime_le is null and r.statut = 'TERMINEE'

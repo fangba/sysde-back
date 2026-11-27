@@ -993,6 +993,141 @@ SELECT pg_temp.verifie('audit : le contour d''un secteur modifié est signalé s
     WHERE table_nom = 'secteur' AND objet_id = pg_temp.id('s01')::text AND nouvelles = '{"geom": "modifié"}'::jsonb));
 \endif
 
+-- ---------------------------------------------------------------------------
+-- Plantations (V24) : schéma plantation, vue, audit, clés étrangères du planning, plantations détruites.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.acteur('ad_firca');
+SELECT pg_temp.garder('p1', '00000000-0000-7000-8000-0000000000a1'::uuid);
+SELECT pg_temp.garder('p2', '00000000-0000-7000-8000-0000000000a2'::uuid);
+SELECT pg_temp.garder('p3', '00000000-0000-7000-8000-0000000000a3'::uuid);
+SELECT pg_temp.garder('p_det', '00000000-0000-7000-8000-0000000000a4'::uuid);
+SELECT pg_temp.garder('p_fut', '00000000-0000-7000-8000-0000000000a5'::uuid);
+
+SELECT pg_temp.ok('plantation : création (SAPH, lot 1 du secteur S01, année de saignée après la plantation)',
+  $$ INSERT INTO plantation.plantation (id_plantation, num_nat_plantation, nom_plantation, code_plantation, operateur_id,
+                                        num_nat_planteur, nom_planteur, contact_planteur, num_piece_planteur, type_piece_planteur,
+                                        lot_id, code_geo, superficie_declaree_ha, village, annee_planting, annee_saignee)
+     VALUES (pg_temp.id('p1'), '01-0001', 'Plantation un', 'C1', pg_temp.id('saph'),
+             'PL-1', 'Planteur un', '0700000000', 'CI0001', 'CNI',
+             pg_temp.id('s01_l1'), 'GEO-1', 12.5, 'Village un', 2010, 2017) $$);
+SELECT pg_temp.echec('plantation : le même code_plantation chez le même opérateur est refusé',
+  $$ INSERT INTO plantation.plantation (nom_plantation, code_plantation, operateur_id, lot_id)
+     VALUES ('Doublon', 'C1', pg_temp.id('saph'), pg_temp.id('s01_l1')) $$, 'ux_plantation_code_operateur');
+SELECT pg_temp.ok('plantation : le même code_plantation chez un autre opérateur est accepté',
+  $$ INSERT INTO plantation.plantation (id_plantation, nom_plantation, code_plantation, operateur_id, lot_id)
+     VALUES (pg_temp.id('p2'), 'Plantation deux', 'C1', pg_temp.id('sogb'), pg_temp.id('s01_l1')) $$);
+SELECT pg_temp.echec('plantation : un numéro national déjà pris est refusé',
+  $$ INSERT INTO plantation.plantation (nom_plantation, num_nat_plantation, operateur_id, lot_id)
+     VALUES ('Doublon', '01-0001', pg_temp.id('saph'), pg_temp.id('s01_l1')) $$, 'ux_plantation_num_nat');
+SELECT pg_temp.echec('plantation : un code de géoréférencement déjà pris est refusé',
+  $$ INSERT INTO plantation.plantation (nom_plantation, code_geo, operateur_id, lot_id)
+     VALUES ('Doublon', 'GEO-1', pg_temp.id('saph'), pg_temp.id('s01_l1')) $$, 'ux_plantation_code_geo');
+SELECT pg_temp.echec('plantation : type de pièce inconnu refusé',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, type_piece_planteur)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'), 'PERMIS') $$, 'plantation_type_piece_planteur_check');
+SELECT pg_temp.echec('plantation : un lot inconnu est refusé',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id)
+     VALUES ('X', pg_temp.id('saph'), gen_random_uuid()) $$, 'plantation_lot_id_fkey');
+SELECT pg_temp.echec('plantation : la section doit être du lot de la plantation',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, section_id)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'), pg_temp.id('s02_l1_sec1')) $$, 'plantation_section_id_lot_id_fkey');
+SELECT pg_temp.ok('plantation : une section du même lot est acceptée',
+  $$ UPDATE plantation.plantation SET section_id = pg_temp.id('s01_l1_sec1') WHERE id_plantation = pg_temp.id('p1') $$);
+SELECT pg_temp.echec('plantation : changer de lot en gardant une section de l''ancien lot est refusé',
+  $$ UPDATE plantation.plantation SET lot_id = pg_temp.id('s02_l1') WHERE id_plantation = pg_temp.id('p1') $$, 'plantation_section_id_lot_id_fkey');
+SELECT pg_temp.echec('plantation : année de saignée avant l''année de plantation refusée',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, annee_planting, annee_saignee)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'), 2015, 2010) $$, 'ck_plantation_saignee_apres_planting');
+SELECT pg_temp.echec('plantation : destruction avant l''année de saignée refusée',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, annee_planting, annee_saignee, annee_destruction)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'), 2010, 2017, 2015) $$, 'ck_plantation_destruction_apres_saignee');
+SELECT pg_temp.echec('plantation : destruction avant l''année de plantation refusée',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, annee_planting, annee_destruction)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'), 2015, 2010) $$, 'ck_plantation_destruction_apres_planting');
+SELECT pg_temp.echec('plantation : une année au-delà de l''année prochaine est refusée',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, annee_planting)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'), pg_temp.an() + 2) $$, 'ne peut pas dépasser');
+SELECT pg_temp.echec('plantation : un contour invalide (polygone qui se croise) est refusé',
+  $$ INSERT INTO plantation.plantation (nom_plantation, operateur_id, lot_id, geom)
+     VALUES ('X', pg_temp.id('saph'), pg_temp.id('s01_l1'),
+             ST_Multi(ST_GeomFromText('POLYGON((-4 5, -3.999 5.001, -3.999 5, -4 5.001, -4 5))', 4326))) $$, 'plantation_geom_check');
+
+-- La vue : tout ce qui se déduit est calculé, rien n'est stocké en double.
+SELECT pg_temp.verifie('vue : secteur, lot et section déduits du lot et de la section',
+  (SELECT ref_secteur = 'S01' AND ref_lot = '1' AND ref_section = '1' AND nom_lot IS NOT NULL
+     FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p1')));
+SELECT pg_temp.verifie('vue : sans contour, la plantation est non géoréférencée et garde sa superficie déclarée',
+  (SELECT statut = 'NON_GEOREFERENCEE' AND superficie_ha = 12.5 FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p1')));
+SELECT pg_temp.ok('plantation : un contour valide (MultiPolygon) est accepté',
+  $$ UPDATE plantation.plantation
+        SET geom = ST_Multi(ST_GeomFromText('POLYGON((-4 5, -3.999 5, -3.999 5.001, -4 5.001, -4 5))', 4326))
+      WHERE id_plantation = pg_temp.id('p1') $$);
+SELECT pg_temp.verifie('vue : avec un contour, le statut passe à géoréférencée et la superficie vient du contour',
+  (SELECT statut = 'GEOREFERENCEE' AND superficie_ha BETWEEN 1 AND 2 FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p1')));
+SELECT pg_temp.verifie('vue : stade jeune puis saigné selon les années',
+  (SELECT stade = 'SAIGNEE' FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p1')));
+SELECT pg_temp.verifie('vue : le contact et le numéro de pièce du planteur n''y figurent pas',
+  (SELECT count(*) = 0 FROM information_schema.columns
+    WHERE table_schema = 'plantation' AND table_name = 'v_plantation'
+      AND column_name IN ('contact_planteur', 'num_piece_planteur')));
+
+-- Audit : le numéro de pièce et le contact sont tracés sans leur valeur.
+SELECT pg_temp.ok('audit : modification du numéro de pièce',
+  $$ UPDATE plantation.plantation SET num_piece_planteur = 'CI9999' WHERE id_plantation = pg_temp.id('p1') $$);
+SELECT pg_temp.verifie('audit : le numéro de pièce modifié est signalé sans sa valeur, l''objet est la plantation',
+  (SELECT count(*) = 1 FROM audit.evenement
+    WHERE schema_nom = 'plantation' AND table_nom = 'plantation' AND operation = 'U'
+      AND objet_id = pg_temp.id('p1')::text AND nouvelles = '{"num_piece_planteur": "modifié"}'::jsonb));
+SELECT pg_temp.verifie('audit : la création ne copie ni le contact ni le numéro de pièce',
+  (SELECT count(*) = 1 FROM audit.evenement
+    WHERE schema_nom = 'plantation' AND operation = 'I' AND objet_id = pg_temp.id('p1')::text
+      AND NOT (nouvelles ? 'num_piece_planteur') AND NOT (nouvelles ? 'contact_planteur') AND NOT (nouvelles ? 'geom')));
+
+-- Aucune suppression physique.
+SELECT pg_temp.echec('plantation : le rôle applicatif ne peut pas supprimer physiquement une plantation',
+  $$ SET LOCAL ROLE sysde_app; DELETE FROM plantation.plantation WHERE id_plantation = pg_temp.id('p2') $$, 'permission denied');
+
+-- Les références du planning sont de vraies clés étrangères ; une plantation détruite ne se visite plus.
+SELECT pg_temp.ok('plantation détruite : jeu d''essai (détruite cette année, et détruite l''an prochain)',
+  $$ INSERT INTO plantation.plantation (id_plantation, nom_plantation, code_plantation, operateur_id, lot_id, annee_planting, annee_destruction)
+     VALUES (pg_temp.id('p_det'), 'Détruite', 'D1', pg_temp.id('saph'), pg_temp.id('s01_l1'), 2005, pg_temp.an()),
+            (pg_temp.id('p_fut'), 'Détruite plus tard', 'D2', pg_temp.id('saph'), pg_temp.id('s01_l1'), 2005, pg_temp.an() + 1) $$);
+SELECT pg_temp.verifie('vue : une plantation dont l''année de destruction est atteinte est « DETRUITE »',
+  (SELECT stade = 'DETRUITE' FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p_det')));
+SELECT pg_temp.verifie('vue : une destruction annoncée pour l''an prochain n''est pas encore effective',
+  (SELECT stade <> 'DETRUITE' FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p_fut')));
+SELECT pg_temp.ok('planning : plan du moniteur pour l''année courante',
+  $$ INSERT INTO planning.plan_annuel (compte_id, annee) VALUES (pg_temp.id('mo2_saph'), pg_temp.an()) ON CONFLICT DO NOTHING $$);
+SELECT pg_temp.garder('plan_pl', (SELECT id FROM planning.plan_annuel WHERE compte_id = pg_temp.id('mo2_saph') AND annee = pg_temp.an() AND supprime_le IS NULL));
+SELECT pg_temp.echec('planning : une plantation inconnue est refusée (clé étrangère)',
+  $$ INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_id)
+     VALUES (pg_temp.id('plan_pl'), (SELECT id FROM planning.activite WHERE code = 'VISITE_PLANTATION'),
+             pg_temp.d(0, 6, 15), pg_temp.d(0, 6, 15), pg_temp.id('s01_l1'), gen_random_uuid()) $$, 'fk_ligne_plantation');
+SELECT pg_temp.echec('planning : une visite sur une plantation détruite est refusée',
+  $$ INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_id)
+     VALUES (pg_temp.id('plan_pl'), (SELECT id FROM planning.activite WHERE code = 'VISITE_PLANTATION'),
+             pg_temp.d(0, 6, 15), pg_temp.d(0, 6, 15), pg_temp.id('s01_l1'), pg_temp.id('p_det')) $$, 'est détruite depuis');
+SELECT pg_temp.ok('planning : une visite sur une plantation détruite plus tard est acceptée',
+  $$ INSERT INTO planning.ligne_planning (plan_id, activite_id, date_debut, date_fin, lot_id, plantation_id)
+     VALUES (pg_temp.id('plan_pl'), (SELECT id FROM planning.activite WHERE code = 'VISITE_PLANTATION'),
+             pg_temp.d(0, 6, 15), pg_temp.d(0, 6, 15), pg_temp.id('s01_l1'), pg_temp.id('p_fut')) $$);
+SELECT pg_temp.echec('planning : déplacer une visite vers une plantation détruite est refusé',
+  $$ UPDATE planning.ligne_planning SET plantation_id = pg_temp.id('p_det')
+      WHERE plan_id = pg_temp.id('plan_pl') AND plantation_id = pg_temp.id('p_fut') $$, 'est détruite depuis');
+SELECT pg_temp.echec('réalisation spontanée : la découverte d''une plantation détruite est refusée',
+  $$ INSERT INTO planning.realisation (compte_id, activite_id, plantation_id, debut_le, latitude, longitude)
+     VALUES (pg_temp.id('mo2_saph'), (SELECT id FROM planning.activite WHERE code = 'DECOUVERTE_VERGER'),
+             pg_temp.id('p_det'), now(), 5.3, -4.0) $$, 'est détruite depuis');
+SELECT pg_temp.ok('plantation : suppression logique d''une plantation référencée (la ligne de planning garde sa clé)',
+  $$ UPDATE plantation.plantation SET supprime_le = now() WHERE id_plantation = pg_temp.id('p_fut') $$);
+SELECT pg_temp.verifie('vue : une plantation supprimée logiquement n''apparaît plus',
+  (SELECT count(*) = 0 FROM plantation.v_plantation WHERE id_plantation = pg_temp.id('p_fut')));
+SELECT pg_temp.verifie('permission : GERER_PLANTATION pour les administrateurs et les chefs secteur seulement',
+  (SELECT array_agg(profil ORDER BY profil) = ARRAY['AD', 'CS']::char(2)[]
+     FROM iam.profil_permission WHERE permission = 'GERER_PLANTATION'));
+SELECT pg_temp.verifie('affectation_plantation : la table n''existe plus',
+  to_regclass('referentiel.affectation_plantation') IS NULL);
+
 -- Partitions : l'événement du jour est dans la partition du mois, pas dans la partition de secours.
 SELECT pg_temp.verifie('audit : événements rangés dans la partition mensuelle',
   (SELECT count(*) = 0 FROM audit.evenement_defaut));

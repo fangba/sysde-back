@@ -24,7 +24,7 @@ class ActiviteSpontaneeIntegrationTest extends AbstractIntegrationTest {
     private Map<String, Object> spontanee() {
         var m = new HashMap<String, Object>();
         m.put("activityId", activite("DECOUVERTE_VERGER").toString());
-        m.put("plantationRef", "PLT-" + UUID.randomUUID().toString().substring(0, 6));
+        m.put("plantationRef", plantation(secteur("SP", "02"), "PLT-" + UUID.randomUUID().toString().substring(0, 6)));
         m.put("status", "TERMINEE");
         m.put("startedAt", DEBUT.toString());
         m.put("endedAt", DEBUT.plusMinutes(40).toString());

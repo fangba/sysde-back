@@ -11,19 +11,19 @@ import java.util.Map;
  * Lecture d'un fichier CSV (RFC 4180) tel que l'exportent Excel ou LibreOffice en France : séparateur « ; » ou « , »
  * ou tabulation (détecté sur l'en-tête), guillemets, guillemets doublés, retours à la ligne dans un champ, BOM UTF-8.
  */
-final class CsvLecture {
+public final class CsvLecture {
 
     /** {@code numero} : ligne du fichier où l'enregistrement commence (l'en-tête est la ligne 1). */
-    record Ligne(int numero, Map<String, String> valeurs) {
+    public record Ligne(int numero, Map<String, String> valeurs) {
     }
 
-    record Resultat(List<String> entetes, List<Ligne> lignes) {
+    public record Resultat(List<String> entetes, List<Ligne> lignes) {
     }
 
     private CsvLecture() {
     }
 
-    static Resultat lire(String texte) {
+    public static Resultat lire(String texte) {
         if (texte.startsWith("﻿")) {
             texte = texte.substring(1);
         }
@@ -116,7 +116,7 @@ final class CsvLecture {
     }
 
     /** « Prénoms », « prenoms », « PRÉNOMS » désignent la même colonne. */
-    static String normaliser(String entete) {
+    public static String normaliser(String entete) {
         String s = Normalizer.normalize(entete, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
         return s.strip().toLowerCase(Locale.ROOT);
     }
