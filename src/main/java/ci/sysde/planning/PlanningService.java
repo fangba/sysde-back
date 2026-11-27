@@ -44,8 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PlanningService {
 
     static final Set<String> PROFILS_PLANNING = Set.of("CS", "CF", "CO", "FS", "MO", "ES");
-    private static final List<String> EQUIPE_DU_CS = List.of("CF", "CO", "FS", "MO", "ES");
-    private static final List<String> EQUIPE_DE_LA_SECRETAIRE = List.of("CS", "CF", "CO", "FS", "MO", "ES");
+    public static final List<String> EQUIPE_DU_CS = List.of("CF", "CO", "FS", "MO", "ES");
+    public static final List<String> EQUIPE_DE_LA_SECRETAIRE = List.of("CS", "CF", "CO", "FS", "MO", "ES");
 
     private record PlanRow(UUID id, UUID compteId, int annee, String statut, OffsetDateTime rejetLe, String rejetMotif,
                            String saisiPar, OffsetDateTime saisiLe) {

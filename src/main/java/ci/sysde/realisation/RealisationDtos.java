@@ -97,7 +97,11 @@ public final class RealisationDtos {
                               OffsetDateTime startedAt, OffsetDateTime endedAt, BigDecimal latitude, BigDecimal longitude,
                               BigDecimal accuracyM, String observations, OffsetDateTime receivedAt, long version,
                               List<Attendance> attendance, List<Evaluation> evaluations, List<Appreciation> appreciations,
-                              String report) {
+                              String report, List<Person> people) {
+    }
+
+    /** Un participant cité par la réalisation (présent, évalué ou apprécié), pour le nommer sans parcourir tout l'annuaire. */
+    public record Person(UUID id, String lastName, String firstName, String village) {
     }
 
     public record RealisationSummary(UUID id, UUID lineId, UUID accountId, UUID activityId, String plantationRef, String status,

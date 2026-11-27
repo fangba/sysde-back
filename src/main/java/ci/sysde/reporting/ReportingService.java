@@ -66,8 +66,13 @@ class ReportingService {
         }
     }
 
-    /** Activités validées de la période, avec leur réalisation et leur anomalie éventuelle (colonne {@code anomalie}). */
-    static final String ACTIVITES_DE_LA_PERIODE = """
+    /** Une activité est validée quand son plan l'est, ou quand elle l'a été une à une. */
+    private static final String VALIDEE = """
+            (p.statut = 'VALIDE' or exists (select 1 from planning.soumission_activite s
+                     where s.plan_id = p.id and s.activite_id = l.activite_id and s.statut = 'VALIDE'))""";
+
+    /** Lignes de planning de la période, avec leur réalisation et leur anomalie éventuelle ; la condition de sélection reste à ajouter. */
+    private static final String LIGNES_DE_LA_PERIODE = """
             select l.id as ligne_id, r.id as realisation_id, false as spontanee, p.compte_id, l.activite_id, l.date_debut as prevue_le,
                    case when r.statut = 'TERMINEE' then (r.debut_le at time zone 'UTC')::date end as realisee_le,
                    case
@@ -86,9 +91,16 @@ class ReportingService {
               left join planning.realisation r on r.ligne_id = l.id and r.supprime_le is null
               left join referentiel.lot lo on lo.id = l.lot_id
               left join referentiel.secteur sc on sc.id = lo.secteur_id
-             where l.supprime_le is null and l.date_debut >= :du and l.date_debut < :au
-               and (p.statut = 'VALIDE' or exists (select 1 from planning.soumission_activite s
-                        where s.plan_id = p.id and s.activite_id = l.activite_id and s.statut = 'VALIDE'))""";
+             where l.supprime_le is null and l.date_debut >= :du and l.date_debut < :au""";
+
+    /** Activités validées de la période (reporting et tableau de bord). */
+    static final String ACTIVITES_DE_LA_PERIODE = LIGNES_DE_LA_PERIODE + " and " + VALIDEE;
+
+    /**
+     * Activités à suivre une à une (onglet Réalisation) : les validées, <b>et toute ligne déjà réalisée</b>, même si son planning a été
+     * rouvert depuis : une preuve remontée du terrain ne disparaît pas.
+     */
+    static final String ACTIVITES_SUIVIES = LIGNES_DE_LA_PERIODE + " and (r.id is not null or " + VALIDEE + ")";
 
     /**
      * Activités spontanées terminées dans la période (même colonnes que ci-dessus). Pas de validation à attendre (elles n'ont pas de plan) ;
@@ -96,7 +108,7 @@ class ReportingService {
      * affecté, mêmes tolérances que pour les lignes ; jamais signalée sans contour) et {@code DOUBLON} (même plantation, même activité,
      * même jour, même compte). Pas de {@code COURTE} : géolocaliser une plantation est rapide par nature.
      */
-    private static final String ACTIVITES_SPONTANEES = """
+    static final String ACTIVITES_SPONTANEES = """
             select cast(null as uuid) as ligne_id, r.id as realisation_id, true as spontanee, r.compte_id, r.activite_id,
                    cast(null as date) as prevue_le, (r.debut_le at time zone 'UTC')::date as realisee_le,
                    case
@@ -366,7 +378,7 @@ class ReportingService {
 
     // ------------------------------------------------------------------ utilitaires
 
-    private int seuil() {
+    int seuil() {
         return jdbc.sql("select valeur::int from util.parametre where cle = 'reporting.duree_courte_minutes' and supprime_le is null")
                 .query(Integer.class).optional().orElse(15);
     }

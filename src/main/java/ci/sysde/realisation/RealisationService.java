@@ -22,6 +22,7 @@ import ci.sysde.realisation.RealisationDtos.AttendanceInput;
 import ci.sysde.realisation.RealisationDtos.Criterion;
 import ci.sysde.realisation.RealisationDtos.Evaluation;
 import ci.sysde.realisation.RealisationDtos.EvaluationInput;
+import ci.sysde.realisation.RealisationDtos.Person;
 import ci.sysde.realisation.RealisationDtos.Realisation;
 import ci.sysde.realisation.RealisationDtos.RealisationInput;
 import ci.sysde.realisation.RealisationDtos.RealisationSummary;
@@ -400,9 +401,19 @@ public class RealisationService {
                         rs.getString("commentaire").isEmpty() ? null : rs.getString("commentaire"))).list();
         String rapport = jdbc.sql("select contenu from planning.rapport where realisation_id = :id").param("id", r.id()).query(String.class).optional()
                 .filter(c -> !c.isBlank()).orElse(null);
+        // Pas de filtre sur la suppression : une personne retirée de l'annuaire reste nommée sur les activités qu'elle a suivies.
+        List<Person> personnes = jdbc.sql("""
+                        select p.id, p.nom, p.prenoms, p.village from planning.participant p
+                         where p.id in (select participant_id from planning.presence where realisation_id = :id
+                                        union select participant_id from planning.evaluation where realisation_id = :id
+                                        union select participant_id from planning.appreciation where realisation_id = :id)
+                         order by lower(p.nom), lower(p.prenoms), p.id
+                        """)
+                .param("id", r.id()).query((rs, n) -> new Person(rs.getObject("id", UUID.class), rs.getString("nom"), rs.getString("prenoms"),
+                        rs.getString("village"))).list();
         return new Realisation(r.id(), r.lineId(), r.planId(), r.accountId(), r.activityId(), r.plantationRef(), r.status(), r.startedAt(), r.endedAt(),
                 r.latitude(), r.longitude(), r.accuracyM(), r.observations() == null || r.observations().isEmpty() ? null : r.observations(),
-                r.receivedAt(), r.version(), presences, evaluations, appreciations, rapport);
+                r.receivedAt(), r.version(), presences, evaluations, appreciations, rapport, personnes);
     }
 
     private static Realisation ligne(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
@@ -410,7 +421,7 @@ public class RealisationService {
                 rs.getObject("compte_id", UUID.class), rs.getObject("activite_id", UUID.class), rs.getString("plantation_ref"), rs.getString("statut"),
                 rs.getObject("debut_le", OffsetDateTime.class), rs.getObject("fin_le", OffsetDateTime.class),
                 rs.getBigDecimal("latitude"), rs.getBigDecimal("longitude"), rs.getBigDecimal("precision_m"), rs.getString("observations"),
-                rs.getObject("recu_le", OffsetDateTime.class), rs.getLong("version"), List.of(), List.of(), List.of(), null);
+                rs.getObject("recu_le", OffsetDateTime.class), rs.getLong("version"), List.of(), List.of(), List.of(), null, List.of());
     }
 
     /** Empreinte du contenu, sans la version attendue : deux envois identiques ont la même. */
