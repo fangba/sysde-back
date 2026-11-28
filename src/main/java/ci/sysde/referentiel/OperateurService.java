@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class OperateurService {
 
-    private static final String COLONNES = "o.id, o.acronyme, o.denomination, o.type, o.adresse, o.email, o.telephone, o.actif";
+    private static final String COLONNES = "o.id, o.acronyme, o.denomination, o.type, o.adresse, o.email, o.telephone, o.actif, o.logo_empreinte";
 
     private final JdbcClient jdbc;
     private final PerimetreService perimetres;
@@ -88,7 +88,7 @@ class OperateurService {
         return lire(id);
     }
 
-    private Operator lire(UUID id) {
+    Operator lire(UUID id) {
         return jdbc.sql("select " + COLONNES + " from referentiel.operateur o where o.id = :id and o.supprime_le is null")
                 .param("id", id)
                 .query(OperateurService::ligne)
@@ -99,7 +99,7 @@ class OperateurService {
     private static Operator ligne(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
         return new Operator(rs.getObject("id", UUID.class), rs.getString("acronyme"), rs.getString("denomination"),
                 rs.getString("type"), rs.getString("adresse"), rs.getString("email"), rs.getString("telephone"),
-                rs.getBoolean("actif"));
+                rs.getBoolean("actif"), rs.getString("logo_empreinte") == null ? null : rs.getString("logo_empreinte").strip());
     }
 
     private static BusinessException introuvable() {

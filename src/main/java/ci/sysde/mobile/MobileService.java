@@ -73,7 +73,19 @@ class MobileService {
         return new Bundle(OffsetDateTime.now(horloge), an,
                 new Me(acteur.compteId(), acteur.matricule(), acteur.profil(), acteur.operateurId()), plan,
                 planning.activitesRealisables(acteur), realisations.criteres(), secteurs.secteurs(acteur), secteurs.lots(acteur),
-                sections.sections(acteur), sections.groupes(acteur), etats, nonLues);
+                sections.sections(acteur), sections.groupes(acteur), etats, nonLues, logos(acteur));
+    }
+
+    private java.util.List<ci.sysde.mobile.MobileDtos.Logo> logos(Acteur acteur) {
+        return jdbc.sql("""
+                        select id, acronyme, type, logo_empreinte from referentiel.operateur
+                         where supprime_le is null and logo_cle is not null and (id = :op or type = 'ORGANISME')
+                         order by type, acronyme
+                        """)
+                .param("op", acteur.operateurId())
+                .query((rs, n) -> new ci.sysde.mobile.MobileDtos.Logo(rs.getObject("id", java.util.UUID.class), rs.getString("acronyme"),
+                        rs.getString("type"), rs.getString("logo_empreinte").strip()))
+                .list();
     }
 
     /** Signal de synchronisation : (compte, appareil) créé ou mis à jour. Sert au suivi du chef secteur. */

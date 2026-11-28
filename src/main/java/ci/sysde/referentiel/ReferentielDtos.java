@@ -20,8 +20,9 @@ public final class ReferentielDtos {
 
     // ------------------------------------------------------------------ opérateurs
 
+    /** {@code logoVersion} : empreinte du logo, absente sans logo ; elle change avec le fichier ({@code GET /operateurs/{id}/logo}). */
     public record Operator(UUID id, String acronym, String name, String type, String address, String email,
-                           String phone, boolean active) {
+                           String phone, boolean active, String logoVersion) {
     }
 
     public record OperatorInput(

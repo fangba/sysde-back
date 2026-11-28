@@ -35,7 +35,14 @@ public final class MobileDtos {
      */
     public record Bundle(OffsetDateTime generatedAt, int year, Me account, AnnualPlan plan, List<PlanActivity> activities,
                          List<Criterion> criteria, List<Sector> sectors, List<Lot> lots, List<Section> sections,
-                         List<Group> groups, List<RealisationState> realisations, long unreadNotifications) {
+                         List<Group> groups, List<RealisationState> realisations, long unreadNotifications, List<Logo> logos) {
+    }
+
+    /**
+     * Un logo à garder sur l'appareil pour l'en-tête des rapports : celui de l'opérateur du compte et ceux des organismes.
+     * Fichier : {@code GET /operateurs/{operatorId}/logo}, à reprendre seulement si {@code version} change.
+     */
+    public record Logo(UUID operatorId, String acronym, String type, String version) {
     }
 
     /** Signal de l'appareil à chaque synchronisation : qui il est, ce qui lui reste à envoyer. */
