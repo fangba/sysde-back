@@ -1,5 +1,7 @@
 package ci.sysde.mobile;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -35,7 +37,21 @@ public final class MobileDtos {
      */
     public record Bundle(OffsetDateTime generatedAt, int year, Me account, AnnualPlan plan, List<PlanActivity> activities,
                          List<Criterion> criteria, List<Sector> sectors, List<Lot> lots, List<Section> sections,
-                         List<Group> groups, List<RealisationState> realisations, long unreadNotifications, List<Logo> logos) {
+                         List<Group> groups, List<RealisationState> realisations, long unreadNotifications, List<Logo> logos,
+                         List<VisitSheet> visitSheets) {
+    }
+
+    /**
+     * Ce que la tablette préremplit dans le rapport de visite, pour chaque plantation des visites planifiées du compte. Ni le
+     * contact ni le numéro de pièce du planteur. {@code programme} : les visites de cette plantation <b>au planning du compte</b>
+     * (5 au plus).
+     */
+    public record VisitSheet(String plantationRef, String name, String code, String planterName, String planterNumber, String village,
+                             String sectorCode, String sectorName, int lot, String section, BigDecimal hectares, Integer plantedYear,
+                             Integer tappingYear, String cloneName, List<PlannedVisit> programme) {
+    }
+
+    public record PlannedVisit(UUID lineId, LocalDate plannedOn, LocalDate doneOn) {
     }
 
     /**

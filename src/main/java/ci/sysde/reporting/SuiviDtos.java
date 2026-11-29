@@ -17,11 +17,13 @@ public final class SuiviDtos {
      * Une activité à constater. {@code state} : A_VENIR (période non close, rien reçu), EN_RETARD (date de fin passée, rien reçu),
      * EN_COURS ou REALISEE. {@code anomaly} : SANS_GEO, HORS_SECTEUR, DOUBLON ou COURTE (voir le reporting). Une activité spontanée
      * ({@code spontaneous}) n'a ni ligne ni date prévue. {@code realisationId} ouvre le détail et les photos.
+     * <p>{@code reportStatus} (visite de plantation réalisée seulement) : AUCUN, PDF_ATTENDU (données reçues) ou DISPONIBLE ;
+     * {@code reportWithoutVisa} : un rapport est là, sans visa du contrôleur.
      */
     public record TrackedActivity(UUID lineId, UUID realisationId, boolean spontaneous, UUID activityId, String activity, String category,
                                   LocalDate plannedOn, LocalDate plannedEnd, Integer lotNumber, String sectionName, String groupName,
                                   String plantationName, String state, LocalDate doneOn, String anomaly, boolean hasPosition,
-                                  int photoCount, int presentCount) {
+                                  int photoCount, int presentCount, String reportStatus, Boolean reportWithoutVisa) {
     }
 
     public record AccountTracking(Technician account, int year, List<TrackedActivity> activities) {

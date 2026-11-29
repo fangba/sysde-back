@@ -90,11 +90,14 @@ class SuiviService {
                         + " l.date_fin, lo.numero as lot, se.nom as section, g.nom as groupe, pl.nom_plantation, r.statut, t.realisee_le, t.anomalie,"
                         + " r.latitude is not null as situee,"
                         + " (select count(*) from planning.photo_realisation f where f.realisation_id = r.id) as photos,"
-                        + " (select count(distinct pr.participant_id) from planning.presence pr where pr.realisation_id = r.id and pr.present) as presents"
+                        + " (select count(distinct pr.participant_id) from planning.presence pr where pr.realisation_id = r.id and pr.present) as presents,"
+                        + " a.code, v.version as rapport_version, v.pdf_cle, v.donnees -> 'controller' ->> 'signed' as visa"
                         + " from (" + ReportingService.ACTIVITES_SUIVIES + " union all " + ReportingService.ACTIVITES_SPONTANEES + ") t"
                         + " join planning.activite a on a.id = t.activite_id"
                         + " left join planning.ligne_planning l on l.id = t.ligne_id"
                         + " left join planning.realisation r on r.id = t.realisation_id"
+                        + " left join lateral (select x.version, x.pdf_cle, x.donnees from planning.rapport_visite x where x.realisation_id = r.id"
+                        + "                    order by x.version desc limit 1) v on true"
                         + " left join referentiel.lot lo on lo.id = l.lot_id"
                         + " left join referentiel.section se on se.id = l.section_id"
                         + " left join planning.groupe_vulgarisation g on g.id = l.groupe_id"
@@ -109,12 +112,16 @@ class SuiviService {
                     String etat = "TERMINEE".equals(statut) ? "REALISEE"
                             : statut != null ? "EN_COURS"
                             : fin.isBefore(aujourdhui) ? "EN_RETARD" : "A_VENIR";
+                    boolean aRapport = rs.getObject("rapport_version") != null;
+                    String rapport = !"VISITE_PLANTATION".equals(rs.getString("code")) || !"REALISEE".equals(etat) ? null
+                            : !aRapport ? "AUCUN" : rs.getString("pdf_cle") == null ? "PDF_ATTENDU" : "DISPONIBLE";
                     return new Ligne(rs.getObject("compte_id", UUID.class), new TrackedActivity(rs.getObject("ligne_id", UUID.class),
                             rs.getObject("realisation_id", UUID.class), rs.getBoolean("spontanee"), rs.getObject("activite_id", UUID.class),
                             rs.getString("libelle"), rs.getString("categorie"), rs.getObject("prevue_le", LocalDate.class), fin,
                             rs.getObject("lot", Integer.class), vide(rs.getString("section")), rs.getString("groupe"),
                             rs.getString("nom_plantation"), etat, rs.getObject("realisee_le", LocalDate.class), rs.getString("anomalie"),
-                            rs.getBoolean("situee"), rs.getInt("photos"), rs.getInt("presents")));
+                            rs.getBoolean("situee"), rs.getInt("photos"), rs.getInt("presents"), rapport,
+                            aRapport ? !"true".equals(rs.getString("visa")) : null));
                 })
                 .list();
     }

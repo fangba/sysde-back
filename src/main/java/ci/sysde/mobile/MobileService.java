@@ -1,14 +1,20 @@
 package ci.sysde.mobile;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 import ci.sysde.common.BusinessException;
 import ci.sysde.mobile.MobileDtos.Bundle;
 import ci.sysde.mobile.MobileDtos.Me;
+import ci.sysde.mobile.MobileDtos.PlannedVisit;
 import ci.sysde.mobile.MobileDtos.RealisationState;
 import ci.sysde.mobile.MobileDtos.SyncReport;
+import ci.sysde.mobile.MobileDtos.VisitSheet;
 import ci.sysde.planning.PlanningDtos.AnnualPlan;
 import ci.sysde.planning.PlanningService;
 import ci.sysde.realisation.RealisationService;
@@ -73,7 +79,49 @@ class MobileService {
         return new Bundle(OffsetDateTime.now(horloge), an,
                 new Me(acteur.compteId(), acteur.matricule(), acteur.profil(), acteur.operateurId()), plan,
                 planning.activitesRealisables(acteur), realisations.criteres(), secteurs.secteurs(acteur), secteurs.lots(acteur),
-                sections.sections(acteur), sections.groupes(acteur), etats, nonLues, logos(acteur));
+                sections.sections(acteur), sections.groupes(acteur), etats, nonLues, logos(acteur), fiches(acteur, an));
+    }
+
+    /** Les visites de plantation du planning de l'année, groupées par plantation, avec ce qui préremplit le rapport. */
+    private List<VisitSheet> fiches(Acteur acteur, int annee) {
+        record Visite(String plantation, PlannedVisit visite) {
+        }
+        var programme = jdbc.sql("""
+                        select l.plantation_id::text as plantation, l.id, l.date_debut,
+                               (r.debut_le at time zone 'UTC')::date as realisee_le
+                          from planning.ligne_planning l
+                          join planning.plan_annuel p on p.id = l.plan_id
+                          join planning.activite a on a.id = l.activite_id
+                          left join planning.realisation r on r.ligne_id = l.id and r.supprime_le is null and r.statut = 'TERMINEE'
+                         where p.compte_id = :compte and p.annee = :annee and p.supprime_le is null and l.supprime_le is null
+                           and a.code = 'VISITE_PLANTATION' and l.plantation_id is not null
+                         order by l.date_debut, l.id
+                        """)
+                .param("compte", acteur.compteId()).param("annee", annee)
+                .query((rs, n) -> new Visite(rs.getString("plantation"), new PlannedVisit(rs.getObject("id", UUID.class),
+                        rs.getObject("date_debut", LocalDate.class), rs.getObject("realisee_le", LocalDate.class))))
+                .list().stream()
+                .collect(Collectors.groupingBy(Visite::plantation, LinkedHashMap::new, Collectors.mapping(Visite::visite, Collectors.toList())));
+        if (programme.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                        select id_plantation::text as id, nom_plantation, code_plantation, nom_planteur, num_nat_planteur, village,
+                               ref_secteur, nom_secteur, numero_lot, nom_section, superficie_ha, annee_planting, annee_saignee, clone
+                          from plantation.v_plantation where id_plantation::text in (:ids)
+                         order by nom_plantation, id_plantation
+                        """)
+                .param("ids", programme.keySet())
+                .query((rs, n) -> {
+                    List<PlannedVisit> visites = programme.get(rs.getString("id"));
+                    return new VisitSheet(rs.getString("id"), rs.getString("nom_plantation"), rs.getString("code_plantation"),
+                            rs.getString("nom_planteur"), rs.getString("num_nat_planteur"), rs.getString("village"),
+                            rs.getString("ref_secteur"), rs.getString("nom_secteur"), rs.getInt("numero_lot"), rs.getString("nom_section"),
+                            rs.getBigDecimal("superficie_ha"), rs.getObject("annee_planting", Integer.class),
+                            rs.getObject("annee_saignee", Integer.class), rs.getString("clone"),
+                            visites.subList(0, Math.min(5, visites.size())));
+                })
+                .list();
     }
 
     private java.util.List<ci.sysde.mobile.MobileDtos.Logo> logos(Acteur acteur) {

@@ -26,7 +26,7 @@ TRUNCATE
     iam.import_compte_ligne, iam.import_compte, iam.jeton_compte, iam.jeton_rafraichissement, iam.notification,
     iam.reprise_compte, iam.compte, iam.utilisateur,
     planning.appreciation, planning.evaluation, planning.presence, planning.rapport, planning.realisation,
-    planning.photo_realisation, planning.ligne_invite,
+    planning.photo_realisation, planning.rapport_visite, planning.ligne_invite,
     planning.soumission_activite, planning.ligne_planning, planning.plan_annuel,
     planning.membre_groupe, planning.groupe_vulgarisation, planning.participant,
     plantation.plantation, referentiel.import_contour, referentiel.section;
